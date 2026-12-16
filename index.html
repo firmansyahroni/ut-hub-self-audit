@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>PT UNITED TRACTORS Tbk | HUB Self Audit Nasional</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">UT</div>
+        <div>
+          <div class="brand-title">PT UNITED TRACTORS Tbk</div>
+          <div class="brand-sub">Logistic &amp; Transportation Distribution &bull; HUB Self Audit</div>
+        </div>
+      </div>
+      <div id="userControls" class="hidden" style="display:flex;align-items:center;gap:10px;">
+        <span id="userBadge" style="font-size:12px;font-weight:700;color:#ffd200;"></span>
+        <button class="btn btn-light" onclick="logout()">Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="appRoot">
+    <div class="container-sm">
+      <div class="card" style="text-align:center;color:#64748b;font-size:13px;">Memuat konfigurasi sistem...</div>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // KONFIGURASI SUPABASE (Ganti nilai SUPABASE_ANON_KEY dengan kunci Anda)
+    // =========================================================================
+    const SUPABASE_URL = 'https://keicitiwinuvxjfjkqxr.supabase.co';
+    const SUPABASE_ANON_KEY = 'TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI';
+
+    const SESSION_KEY = 'ut_self_audit_session_v4';
+    const LOCAL_CFG_KEY = 'ut_self_audit_local_cfg_v4';
+    const DIMS = ['Tools', 'Infrastructur', 'Operation', 'People', 'Continuous Improvements'];
+    const WEIGHTS = { Tools: 0.20, Infrastructur: 0.20, Operation: 0.25, People: 0.20, 'Continuous Improvements': 0.15 };
+
+    let sb = null;
+    let isLocalMode = window.location.protocol === 'file:';
+    let currentUser = null;
+    let state = {
+      tahun: 2026,
+      kuartal: 'Q4',
+      checklist: [],
+      answers: {},
+      isSubmitted: false,
+      activeDim: null,
+      filterMode: 'all',
+      hoTab: 'overview',
+      hubSummary: [],
+      picaList: [],
+      topIssues: [],
+      fHub: 'ALL',
+      fDim: 'ALL',
+      fStatus: 'UNRESOLVED'
+    };
+    let charts = {};
+
+    function safeGet(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
+    function safeSet(key, val) {
+      try { localStorage.setItem(key, val); } catch {}
+    }
+    function safeRemove(key) {
+      try { localStorage.removeItem(key); } catch {}
+    }
+
+    function normalizeChecklistRow(c) {
+      // Menjaga kompatibilitas apabila tabel master_checklist memakai skema lama maupun baru
+      if (!DIMS.includes(c.dimension) && DIMS.includes(c.element)) {
+        return {
+          ...c,
+          dimension: c.element,
+          weight: Number(c.dimension) || 0,
+          element: c.sub_element,
+          sub_element: c.description,
+          description: c.standard_evidence || c.description
+        };
+      }
+      return c;
+    }
+
+    async function init() {
+      const cleanUrl = SUPABASE_URL.trim().replace(/\/+$/, '');
+      const cleanKey = SUPABASE_ANON_KEY.trim();
+      const hasInlineKey =
+        cleanUrl.startsWith('https://') &&
+        cleanUrl.endsWith('.supabase.co') &&
+        cleanKey.length > 20 &&
+        !cleanKey.includes('TEMPEL_ANON_KEY');
+
+      // 1. Jika URL & Anon Key sudah diisi langsung di dalam kode, langsung hubungkan!
+      if (hasInlineKey) {
+        sb = window.supabase.createClient(cleanUrl, cleanKey, { auth: { persistSession: false } });
+        return bootSession();
+      }
+
+      // 2. Jika dibuka langsung via file:// dan key belum diisi di kode, gunakan Mode Lokal
+      if (window.location.protocol === 'file:') {
+        isLocalMode = true;
+        return initLocalMode();
+      }
+
+      // 3. Jika berjalan di server Vercel, coba ambil dari /api/config
+      try {
+        const res = await fetch('/api/config');
+        if (!res.ok) throw new Error('API config tidak tersedia');
+        const cfg = await res.json();
+        if (!cfg.configured) {
+          document.getElementById('appRoot').innerHTML = `
+            <div class="container-sm">
+              <div class="card card-danger">
+                <h3 style="font-size:15px;font-weight:800;color:#991b1b;margin-bottom:8px;">Anon Key Supabase Belum Diisi</h3>
+                <p style="font-size:12px;margin-bottom:10px;">${cfg.issue}</p>
+                <div style="font-size:12px;background:#fff;padding:10px;border-radius:10px;border:1px solid #fecaca;">
+                  Buka file <b>index.html</b> dan <b>api/config.js</b>, lalu ganti tulisan <code>TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI</code> dengan kunci <code>sb_publishable_...</code> dari Supabase Anda.
+                </div>
+              </div>
+            </div>`;
+          return;
+        }
+        sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false } });
+        bootSession();
+      } catch (err) {
+        isLocalMode = true;
+        initLocalMode();
+      }
+    }
+
+    function initLocalMode() {
+      const savedCfg = safeGet(LOCAL_CFG_KEY);
+      if (savedCfg) {
+        try {
+          const parsed = JSON.parse(savedCfg);
+          if (parsed.url && parsed.key) {
+            sb = window.supabase.createClient(parsed.url, parsed.key, { auth: { persistSession: false } });
+            return bootSession();
+          }
+        } catch {}
+      }
+      renderLocalSetup();
+    }
+
+    function renderLocalSetup(errMsg = '') {
+      document.getElementById('userControls').classList.add('hidden');
+      document.getElementById('appRoot').innerHTML = `
+        <div class="container-sm">
+          <form class="card card-accent" onsubmit="saveLocalConfig(event)">
+            <div style="text-align:center;margin-bottom:14px;">
+              <span class="badge b-amber">MODE LOKAL (OFFLINE FILE)</span>
+              <h2 style="font-size:17px;font-weight:800;margin-top:6px;">Koneksi Supabase Lokal</h2>
+              <p style="font-size:12px;color:#64748b;margin-top:4px;">Masukkan Project URL &amp; API Key Supabase sekali saja untuk testing di komputer lokal.</p>
+            </div>
+            ${errMsg ? `<div class="alert-box">${errMsg}</div>` : ''}
+            <label>Supabase Project URL</label>
+            <input type="url" id="locUrl" value="https://keicitiwinuvxjfjkqxr.supabase.co" placeholder="https://xxxx.supabase.co" required />
+            <label>Supabase Publishable / Anon Key</label>
+            <input type="text" id="locKey" placeholder="sb_publishable_... atau eyJhbGci..." required />
+            <button type="submit" class="btn btn-primary btn-full">Simpan &amp; Lanjut ke Login</button>
+          </form>
+        </div>`;
+    }
+
+    function saveLocalConfig(e) {
+      e.preventDefault();
+      const url = document.getElementById('locUrl').value.trim().replace(/\/+$/, '');
+      const key = document.getElementById('locKey').value.trim();
+      if (!url.startsWith('https://') || !url.endsWith('.supabase.co')) {
+        return renderLocalSetup('Format URL harus diawali https:// dan diakhiri .supabase.co');
+      }
+      if (key.length < 20) {
+        return renderLocalSetup('API Key tidak valid atau terlalu pendek.');
+      }
+      safeSet(LOCAL_CFG_KEY, JSON.stringify({ url, key }));
+      sb = window.supabase.createClient(url, key, { auth: { persistSession: false } });
+      renderLogin();
+    }
+
+    function bootSession() {
+      const saved = safeGet(SESSION_KEY);
+      if (saved) {
+        try {
+          currentUser = JSON.parse(saved);
+          return enterApp();
+        } catch {}
+      }
+      renderLogin();
+    }
+
+    function renderLogin(errMsg = '') {
+      document.getElementById('userControls').classList.add('hidden');
+      document.getElementById('appRoot').innerHTML = `
+        <div class="container-sm">
+          <form class="card card-accent" onsubmit="handleLogin(event)">
+            <div style="text-align:center;margin-bottom:18px;">
+              <div style="font-size:10px;font-weight:800;color:#64748b;letter-spacing:1.2px;">DIGITAL SELF AUDIT SYSTEM</div>
+              <h2 style="font-size:19px;font-weight:800;margin-top:4px;">PT UNITED TRACTORS Tbk</h2>
+            </div>
+            ${errMsg ? `<div class="alert-box">${errMsg}</div>` : ''}
+            <label>Username</label>
+            <input type="text" id="loginUser" placeholder="Contoh: hub_hbpn atau admin_ho" required />
+            <label>Password</label>
+            <input type="password" id="loginPass" placeholder="Masukkan password" required />
+            <button type="submit" id="loginBtn" class="btn btn-primary btn-full">Masuk Aplikasi</button>
+            ${isLocalMode ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-light" style="font-size:11px;padding:6px 10px;" onclick="safeRemove(LOCAL_CFG_KEY);renderLocalSetup();">Ganti Koneksi Supabase Lokal</button></div>` : ''}
+          </form>
+        </div>`;
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const btn = document.getElementById('loginBtn');
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa akun...';
+      const uIn = document.getElementById('loginUser').value.trim();
+      const pIn = document.getElementById('loginPass').value.trim();
+
+      try {
+        if (isLocalMode || !SUPABASE_ANON_KEY.includes('TEMPEL_ANON_KEY')) {
+          const { data, error } = await sb
+            .from('app_users')
+            .select('username, role, hub_code, hub_name, status')
+            .ilike('username', uIn)
+            .eq('password', pIn)
+            .maybeSingle();
+          if (error) throw error;
+          if (!data) return renderLogin('Username atau Password salah.');
+          if (String(data.status).toLowerCase() !== 'active') return renderLogin('Akun berstatus non-aktif. Hubungi Head Office.');
+          currentUser = data;
+        } else {
+          const res = await fetch('/api/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: uIn, password: pIn })
+          });
+          const data = await res.json();
+          if (!res.ok) return renderLogin(data.error || 'Login gagal.');
+          currentUser = data.user;
+        }
+        safeSet(SESSION_KEY, JSON.stringify(currentUser));
+        enterApp();
+      } catch (err) {
+        renderLogin('Gagal terhubung ke database: ' + err.message);
+      }
+    }
+
+    function logout() {
+      safeRemove(SESSION_KEY);
+      currentUser = null;
+      renderLogin();
+    }
+
+    function enterApp() {
+      const ctrl = document.getElementById('userControls');
+      ctrl.classList.remove('hidden');
+      document.getElementById('userBadge').textContent = currentUser.hub_name;
+      if (currentUser.role === 'HO') {
+        loadHoDashboard();
+      } else {
+        loadHubSession();
+      }
+    }
+
+    /* ==================== HUB MOBILE VIEW ==================== */
+    async function loadHubSession() {
+      state.activeDim = null;
+      document.getElementById('appRoot').innerHTML = `<div class="container-mobile"><div class="card" style="text-align:center;">Memuat 93 checkpoint audit...</div></div>`;
+      const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
+      const [chkRes, audRes, sumRes] = await Promise.all([
+        sb.from('master_checklist').select('*').order('no', { ascending: true }),
+        sb.from('audit_data').select('*').eq('session_id', sessionId),
+        sb.from('summary_submit').select('*').eq('session_id', sessionId).maybeSingle()
+      ]);
+      state.checklist = (chkRes.data || []).map(normalizeChecklistRow);
+      state.answers = {};
+      (audRes.data || []).forEach(r => { state.answers[Number(r.no)] = r; });
+      state.isSubmitted = sumRes.data?.status_audit === 'Submitted';
+      renderHubHome();
+    }
+
+    function renderHubHome() {
+      const openAlerts = Object.values(state.answers).filter(a => a.yes_no === 'No' && a.pica_status !== 'Fulfilled').length;
+      const allComplete = state.checklist.length > 0 && state.checklist.every(c => Boolean(state.answers[c.no]?.yes_no));
+
+      let dimCards = DIMS.map(d => {
+        const items = state.checklist.filter(c => c.dimension === d);
+        const filled = items.filter(i => state.answers[i.no]?.yes_no).length;
+        const pct = items.length ? Math.round((filled / items.length) * 100) : 0;
+        const done = filled === items.length && items.length > 0;
+        return `
+          <div class="card" style="cursor:pointer;" onclick="openDimension('${d}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="font-weight:800;font-size:15px;">${d}</div>
+                <div style="font-size:12px;color:#64748b;margin-top:2px;">${filled} dari ${items.length} item terisi</div>
+              </div>
+              <span class="badge ${done ? 'b-green' : 'b-amber'}">${pct}%</span>
+            </div>
+            <div class="progress-bg"><div class="progress-fill ${done ? 'done' : ''}" style="width:${pct}%"></div></div>
+          </div>`;
+      }).join('');
+
+      document.getElementById('appRoot').innerHTML = `
+        <div class="container-mobile">
+          <div class="card" style="background:#111827;color:#fff;">
+            <div style="font-size:11px;font-weight:800;color:#ffd200;letter-spacing:0.8px;">SELF AUDIT LAPANGAN</div>
+            <div style="font-size:17px;font-weight:800;margin:4px 0 12px;">${currentUser.hub_name}</div>
+            <div class="grid-2">
+              <select style="background:#1f2937;color:#fff;border-color:#374151;margin:0;" onchange="state.tahun=Number(this.value);loadHubSession();">
+                <option value="2026" ${state.tahun===2026?'selected':''}>Tahun 2026</option>
+                <option value="2027" ${state.tahun===2027?'selected':''}>Tahun 2027</option>
+              </select>
+              <select style="background:#1f2937;color:#fff;border-color:#374151;margin:0;" onchange="state.kuartal=this.value;loadHubSession();">
+                ${['Q1','Q2','Q3','Q4'].map(q => `<option value="${q}" ${state.kuartal===q?'selected':''}>Kuartal ${q}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          ${openAlerts > 0 ? `<div class="card card-danger" style="font-size:12px;"><b>Peringatan Pemenuhan Temuan:</b> Terdapat <b>${openAlerts} temuan (No)</b> yang belum berstatus Fulfilled.</div>` : ''}
+          ${state.isSubmitted ? `<div class="card card-success" style="font-size:12px;font-weight:700;color:#166534;">Audit periode ini sudah di-Submit Final ke Head Office.</div>` : ''}
+
+          ${dimCards}
+
+          ${!state.isSubmitted ? `
+            <button class="btn ${allComplete ? 'btn-green' : 'btn-light'} btn-full" ${allComplete ? '' : 'disabled'} onclick="submitFinalAudit()">
+              ${allComplete ? 'SUBMIT FINAL AUDIT (93/93)' : 'Lengkapi 5 Dimensi untuk Submit Final'}
+            </button>` : ''}
+        </div>`;
+    }
+
+    function openDimension(dim) {
+      if (state.isSubmitted) return alert('Audit sudah di-submit. Hubungi Head Office jika butuh revisi.');
+      state.activeDim = dim;
+      state.filterMode = 'all';
+      renderDimensionItems();
+      window.scrollTo(0, 0);
+    }
+
+    function renderDimensionItems() {
+      const items = state.checklist
+        .filter(c => c.dimension === state.activeDim)
+        .filter(c => {
+          if (state.filterMode === 'empty') return !state.answers[c.no]?.yes_no;
+          if (state.filterMode === 'no') return state.answers[c.no]?.yes_no === 'No';
+          return true;
+        });
+
+      const cards = items.map(item => {
+        const a = state.answers[item.no] || {};
+        const isNo = a.yes_no === 'No';
+        return `
+          <div class="card ${isNo ? 'card-danger' : ''}" style="background:#fff;">
+            <div style="font-size:11px;font-weight:700;color:#64748b;">${item.element} &bull; ${item.sub_element}</div>
+            <div style="font-size:13px;font-weight:600;margin:4px 0 10px;">${item.description}</div>
+            <div class="grid-3" style="margin-bottom:10px;">
+              <button type="button" class="choice-btn ${a.yes_no==='Yes'?'sel-yes':''}" onclick="setAns(${item.no},'yes_no','Yes')">YES</button>
+              <button type="button" class="choice-btn ${a.yes_no==='No'?'sel-no':''}" onclick="setAns(${item.no},'yes_no','No')">NO (Temuan)</button>
+              <button type="button" class="choice-btn ${a.yes_no==='N/A'?'sel-na':''}" onclick="setAns(${item.no},'yes_no','N/A')">N/A</button>
+            </div>
+            <select onchange="setAns(${item.no},'kondisi',this.value)">
+              <option value="">-- Pilih Kondisi --</option>
+              <option value="Good" ${a.kondisi==='Good'?'selected':''}>Good</option>
+              <option value="Need Repair" ${a.kondisi==='Need Repair'?'selected':''}>Need Repair</option>
+              <option value="Poor" ${a.kondisi==='Poor'?'selected':''}>Poor</option>
+            </select>
+            <input type="text" placeholder="Catatan / Kebutuhan perbaikan..." value="${(a.remarks||'').replace(/"/g,'&quot;')}" onchange="setAns(${item.no},'remarks',this.value)" />
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label class="btn btn-light" style="margin:0;cursor:pointer;">
+                <span id="upLbl_${item.no}">Foto Bukti</span>
+                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="uploadPhoto(event, ${item.no}, '${item.sub_element.replace(/'/g,'')}')" />
+              </label>
+              ${a.evidence_url ? `<a href="${a.evidence_url}" target="_blank" class="btn btn-primary">Lihat Foto</a>` : `<span style="font-size:11px;color:#94a3b8;">Belum ada foto</span>`}
+            </div>
+          </div>`;
+      }).join('');
+
+      document.getElementById('appRoot').innerHTML = `
+        <div class="container-mobile">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <button class="btn btn-light" onclick="renderHubHome()">&larr; Menu Dimensi</button>
+            <span style="font-weight:800;font-size:14px;">${state.activeDim}</span>
+          </div>
+          <div class="grid-3" style="margin-bottom:12px;">
+            ${[['all','Semua'],['empty','Belum Diisi'],['no','Temuan (No)']].map(([k,l]) => `
+              <button class="btn ${state.filterMode===k?'btn-dark':'btn-light'}" onclick="state.filterMode='${k}';renderDimensionItems();">${l}</button>
+            `).join('')}
+          </div>
+          ${cards || '<div class="card" style="text-align:center;font-size:12px;color:#64748b;">Tidak ada item pada filter ini.</div>'}
+        </div>
+        <div class="sticky-bar">
+          <div class="sticky-inner">
+            <button class="btn btn-light" style="width:35%;" onclick="renderHubHome()">Kembali</button>
+            <button class="btn btn-primary" style="width:65%;" id="btnSaveDraft" onclick="saveDimensionDraft()">Simpan Draft</button>
+          </div>
+        </div>`;
+    }
+
+    function setAns(no, field, val) {
+      if (!state.answers[no]) state.answers[no] = {};
+      state.answers[no][field] = val;
+      if (field === 'yes_no' && val === 'Yes' && !state.answers[no].kondisi) {
+        state.answers[no].kondisi = 'Good';
+      }
+      if (field === 'yes_no') renderDimensionItems();
+    }
+
+    async function uploadPhoto(e, no, subEl) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const lbl = document.getElementById(`upLbl_${no}`);
+      lbl.textContent = 'Mengunggah...';
+      try {
+        const blob = await new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = ev => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              let w = img.width, h = img.height;
+              if (w > 900) { h = Math.round(h * (900 / w)); w = 900; }
+              canvas.width = w; canvas.height = h;
+              canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+              canvas.toBlob(b => resolve(b), 'image/jpeg', 0.72);
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+        const path = `${state.tahun}/${state.kuartal}/${currentUser.hub_code}/No${no}_${Date.now()}.jpg`;
+        const { error } = await sb.storage.from('evidence-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+        if (error) throw error;
+        const { data } = sb.storage.from('evidence-photos').getPublicUrl(path);
+        setAns(no, 'evidence_url', data.publicUrl);
+        renderDimensionItems();
+      } catch (err) {
+        alert('Gagal upload foto: ' + err.message);
+        lbl.textContent = 'Foto Bukti';
+      }
+    }
+
+    async function saveDimensionDraft() {
+      const btn = document.getElementById('btnSaveDraft');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
+      const rows = state.checklist
+        .filter(c => c.dimension === state.activeDim)
+        .filter(c => state.answers[c.no]?.yes_no || state.answers[c.no]?.evidence_url)
+        .map(item => {
+          const a = state.answers[item.no];
+          return {
+            row_key: `${sessionId}_${item.no}`,
+            session_id: sessionId,
+            hub_name: currentUser.hub_name,
+            tahun: state.tahun,
+            kuartal: state.kuartal,
+            no: item.no,
+            dimension: item.dimension,
+            element: item.element,
+            sub_element: item.sub_element,
+            yes_no: a.yes_no || '',
+            kondisi: a.kondisi || '',
+            remarks: a.remarks || '',
+            evidence_url: a.evidence_url || '',
+            pica_status: a.yes_no === 'No' ? (a.pica_status || 'Open') : '',
+            target_date: a.yes_no === 'No' ? (a.target_date || '') : '',
+            follow_up_note: a.yes_no === 'No' ? (a.follow_up_note || '') : '',
+            updated_at: new Date().toISOString()
+          };
+        });
+      if (rows.length) {
+        const { error } = await sb.from('audit_data').upsert(rows, { onConflict: 'row_key' });
+        if (error) { alert('Gagal simpan: ' + error.message); btn.disabled = false; return; }
+      }
+      alert(`Draft ${state.activeDim} berhasil disimpan!`);
+      renderHubHome();
+      window.scrollTo(0, 0);
+    }
+
+    async function submitFinalAudit() {
+      if (!confirm('Submit Final audit ini? Jawaban akan dikunci dan langsung tampil di Dashboard HO.')) return;
+      const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
+      const dimScores = {};
+      let totalScore = 0, totalPica = 0;
+
+      DIMS.forEach(d => {
+        const items = state.checklist.filter(c => c.dimension === d);
+        let yesCnt = 0, validCnt = 0;
+        items.forEach(it => {
+          const yn = state.answers[it.no]?.yes_no;
+          if (yn === 'Yes') { yesCnt++; validCnt++; }
+          else if (yn === 'No') { totalPica++; validCnt++; }
+        });
+        const pct = validCnt > 0 ? (yesCnt / validCnt) * 100 : 0;
+        dimScores[d] = Number(pct.toFixed(2));
+        totalScore += pct * WEIGHTS[d];
+      });
+
+      const finalScore = Number(totalScore.toFixed(2));
+      const { error } = await sb.from('summary_submit').upsert({
+        session_id: sessionId,
+        hub_name: currentUser.hub_name,
+        tahun: state.tahun,
+        kuartal: state.kuartal,
+        status_audit: 'Submitted',
+        tools_score: dimScores['Tools'],
+        infrastructur_score: dimScores['Infrastructur'],
+        operation_score: dimScores['Operation'],
+        people_score: dimScores['People'],
+        ci_score: dimScores['Continuous Improvements'],
+        total_score: finalScore,
+        jumlah_pica: totalPica,
+        submitted_at: new Date().toISOString()
+      }, { onConflict: 'session_id' });
+
+      if (error) return alert('Gagal submit final: ' + error.message);
+      alert(`Submit Final Berhasil! Skor Total: ${finalScore}% | Temuan PICA: ${totalPica}`);
+      loadHubSession();
+    }
+
+    /* ==================== HO CONTROL TOWER VIEW ==================== */
+    async function loadHoDashboard() {
+      document.getElementById('appRoot').innerHTML = `<div class="container"><div class="card" style="text-align:center;">Memuat Control Tower Head Office...</div></div>`;
+      const [hubRes, chkRes, sumRes, audRes] = await Promise.all([
+        sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
+        sb.from('master_checklist').select('*'),
+        sb.from('summary_submit').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
+        sb.from('audit_data').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal)
+      ]);
+
+      const masterHubs = hubRes.data || [];
+      const descMap = {};
+      (chkRes.data || []).map(normalizeChecklistRow).forEach(c => { descMap[Number(c.no)] = c.description; });
+
+      const sumMap = {};
+      (sumRes.data || []).forEach(s => { if (s.status_audit === 'Submitted') sumMap[s.hub_name] = s; });
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const draftCount = {};
+      const picas = [];
+      const issueMap = {};
+
+      (audRes.data || []).forEach(a => {
+        draftCount[a.hub_name] = (draftCount[a.hub_name] || 0) + 1;
+        if (a.yes_no === 'No') {
+          const pStatus = a.pica_status || 'Open';
+          let urgency = 'URGENT';
+          if (pStatus === 'Fulfilled') urgency = 'FULFILLED';
+          else if (a.target_date && String(a.target_date) < todayStr) urgency = 'OVERDUE';
+          else if (a.kondisi === 'Poor') urgency = 'CRITICAL';
+          else if (pStatus === 'On Progress') urgency = 'PROGRESS';
+
+          picas.push({ ...a, description: descMap[Number(a.no)] || '', pica_status: pStatus, urgency });
+
+          const k = `${a.dimension}|${a.sub_element}`;
+          if (!issueMap[k]) issueMap[k] = { dimension: a.dimension, sub_element: a.sub_element, description: descMap[Number(a.no)] || '', count: 0, hubs: [] };
+          issueMap[k].count++;
+          if (!issueMap[k].hubs.includes(a.hub_name)) issueMap[k].hubs.push(a.hub_name);
+        }
+      });
+
+      state.hubSummary = masterHubs.map(h => {
+        const s = sumMap[h.hub_name];
+        if (s) {
+          return {
+            hub_name: h.hub_name, status: 'Submitted',
+            tools: Number(s.tools_score), infra: Number(s.infrastructur_score), ops: Number(s.operation_score),
+            people: Number(s.people_score), ci: Number(s.ci_score), total: Number(s.total_score), pica: Number(s.jumlah_pica)
+          };
+        }
+        const cnt = draftCount[h.hub_name] || 0;
+        return { hub_name: h.hub_name, status: cnt > 0 ? `Draft (${cnt}/93)` : 'Belum Mulai', total: null, pica: null };
+      });
+      state.picaList = picas;
+      state.topIssues = Object.values(issueMap).sort((a, b) => b.count - a.count).slice(0, 10);
+      renderHoView();
+    }
+
+    function renderHoView() {
+      const submitted = state.hubSummary.filter(h => h.status === 'Submitted');
+      const avgScore = submitted.length ? (submitted.reduce((a, b) => a + b.total, 0) / submitted.length).toFixed(1) : '0.0';
+      const openCount = state.picaList.filter(p => p.pica_status !== 'Fulfilled').length;
+      const fulfillRate = state.picaList.length ? Math.round(((state.picaList.length - openCount) / state.picaList.length) * 100) : 100;
+
+      let contentHtml = '';
+      if (state.hoTab === 'overview') {
+        contentHtml = `
+          ${openCount > 0 ? `<div class="card card-danger" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div style="font-size:13px;"><b>PERINGATAN:</b> Terdapat <b>${openCount} temuan</b> belum terpenuhi lintas HUB.</div>
+            <button class="btn btn-red" onclick="state.hoTab='alerts';renderHoView();">Lihat Temuan &rarr;</button>
+          </div>` : ''}
+          <div class="grid-4">
+            <div class="kpi-card"><div class="kpi-label">HUB Submitted</div><div class="kpi-val">${submitted.length} / ${state.hubSummary.length}</div></div>
+            <div class="kpi-card" style="border-left-color:#111827;"><div class="kpi-label">Rata-Rata Skor</div><div class="kpi-val">${avgScore}%</div></div>
+            <div class="kpi-card" style="border-left-color:#dc2626;"><div class="kpi-label">Temuan Open</div><div class="kpi-val" style="color:#dc2626;">${openCount}</div></div>
+            <div class="kpi-card" style="border-left-color:#16a34a;"><div class="kpi-label">Fulfillment Rate</div><div class="kpi-val" style="color:#16a34a;">${fulfillRate}%</div></div>
+          </div>
+          <div class="grid-2">
+            <div class="card"><h4 style="font-size:13px;font-weight:800;margin-bottom:10px;">Perbandingan Skor Total Antar HUB (%)</h4><canvas id="chartHubs" height="190"></canvas></div>
+            <div class="card"><h4 style="font-size:13px;font-weight:800;margin-bottom:10px;">Rata-Rata Skor 5 Dimensi (%)</h4><canvas id="chartDims" height="190"></canvas></div>
+          </div>`;
+      } else if (state.hoTab === 'alerts') {
+        const rankMap = { OVERDUE: 1, CRITICAL: 2, URGENT: 3, PROGRESS: 4, FULFILLED: 5 };
+        const filtered = state.picaList
+          .filter(p => state.fHub === 'ALL' || p.hub_name === state.fHub)
+          .filter(p => state.fDim === 'ALL' || p.dimension === state.fDim)
+          .filter(p => state.fStatus === 'ALL' ? true : (state.fStatus === 'UNRESOLVED' ? p.pica_status !== 'Fulfilled' : p.pica_status === state.fStatus))
+          .sort((a, b) => rankMap[a.urgency] - rankMap[b.urgency]);
+
+        contentHtml = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+              <h3 style="font-size:15px;font-weight:800;">Pusat Peringatan Temuan &amp; PICA</h3>
+              <button class="btn btn-primary" onclick="copyWaAlert()">Salin Pesan Peringatan WA</button>
+            </div>
+            <div class="grid-3" style="margin-bottom:10px;">
+              <select onchange="state.fHub=this.value;renderHoView();">
+                <option value="ALL">Semua HUB</option>
+                ${state.hubSummary.map(h => `<option value="${h.hub_name}" ${state.fHub===h.hub_name?'selected':''}>${h.hub_name}</option>`).join('')}
+              </select>
+              <select onchange="state.fDim=this.value;renderHoView();">
+                <option value="ALL">Semua Dimensi</option>
+                ${DIMS.map(d => `<option value="${d}" ${state.fDim===d?'selected':''}>${d}</option>`).join('')}
+              </select>
+              <select onchange="state.fStatus=this.value;renderHoView();">
+                <option value="UNRESOLVED" ${state.fStatus==='UNRESOLVED'?'selected':''}>Belum Fulfilled</option>
+                <option value="ALL" ${state.fStatus==='ALL'?'selected':''}>Semua Status</option>
+                <option value="Open" ${state.fStatus==='Open'?'selected':''}>Open</option>
+                <option value="On Progress" ${state.fStatus==='On Progress'?'selected':''}>On Progress</option>
+                <option value="Fulfilled" ${state.fStatus==='Fulfilled'?'selected':''}>Fulfilled</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Prioritas</th><th>HUB</th><th>Dimensi / Item</th><th>Temuan &amp; Follow-up</th><th>Target</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${filtered.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Tidak ada temuan pada filter ini.</td></tr>` : filtered.map(p => {
+                    const cls = (p.urgency==='OVERDUE'||p.urgency==='CRITICAL') ? 'b-red' : p.urgency==='URGENT' ? 'b-amber' : p.urgency==='PROGRESS' ? 'b-blue' : 'b-green';
+                    return `<tr>
+                      <td><span class="badge ${cls}">${p.urgency}</span></td>
+                      <td style="font-weight:700;white-space:nowrap;">${p.hub_name}</td>
+                      <td><b>${p.dimension}</b><br/><span style="color:#64748b;">${p.sub_element}</span></td>
+                      <td>${p.remarks || p.description}${p.follow_up_note ? `<br/><span style="color:#1d4ed8;"><b>Tindak Lanjut:</b> ${p.follow_up_note}</span>` : ''}</td>
+                      <td style="white-space:nowrap;">${p.target_date || '-'}</td>
+                      <td style="font-weight:700;">${p.pica_status}</td>
+                      <td style="white-space:nowrap;">
+                        <button class="btn btn-primary" onclick="openPicaModal('${p.row_key}')">Update</button>
+                        ${p.evidence_url ? `<a href="${p.evidence_url}" target="_blank" class="btn btn-light">Foto</a>` : ''}
+                      </td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      } else if (state.hoTab === 'ranking') {
+        const sorted = [...state.hubSummary].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
+        contentHtml = `
+          <div class="card">
+            <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">Ranking &amp; Matriks Skor 9 HUB Nasional</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>HUB</th><th>Status</th><th>Total</th><th>PICA</th><th>Tools</th><th>Infra</th><th>Ops</th><th>People</th><th>CI</th><th>Kontrol</th></tr></thead>
+                <tbody>
+                  ${sorted.map((h, i) => `<tr>
+                    <td style="font-weight:800;">${i+1}</td>
+                    <td style="font-weight:700;">${h.hub_name}</td>
+                    <td><span class="badge ${h.status==='Submitted'?'b-green':h.status.startsWith('Draft')?'b-amber':'b-gray'}">${h.status}</span></td>
+                    <td style="font-weight:800;">${h.total !== null ? h.total+'%' : '-'}</td>
+                    <td>${h.pica ?? '-'}</td>
+                    <td>${h.tools !== null ? h.tools+'%' : '-'}</td>
+                    <td>${h.infra !== null ? h.infra+'%' : '-'}</td>
+                    <td>${h.ops !== null ? h.ops+'%' : '-'}</td>
+                    <td>${h.people !== null ? h.people+'%' : '-'}</td>
+                    <td>${h.ci !== null ? h.ci+'%' : '-'}</td>
+                    <td>${h.status==='Submitted' ? `<button class="btn btn-light" onclick="reopenHub('${h.hub_name}')">Buka Kunci</button>` : '-'}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      } else if (state.hoTab === 'analytics') {
+        contentHtml = `
+          <div class="card">
+            <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">Top 10 Temuan Berulang Lintas HUB</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Dimensi</th><th>Sub-Element</th><th>Checkpoint</th><th>Frekuensi</th><th>HUB Terdampak</th></tr></thead>
+                <tbody>
+                  ${state.topIssues.length === 0 ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">Belum ada temuan pada periode ini.</td></tr>` : state.topIssues.map(t => `
+                    <tr>
+                      <td style="font-weight:700;">${t.dimension}</td>
+                      <td>${t.sub_element}</td>
+                      <td>${t.description}</td>
+                      <td><span class="badge b-red">${t.count} HUB</span></td>
+                      <td>${t.hubs.join(', ')}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      }
+
+      document.getElementById('appRoot').innerHTML = `
+        <div class="container">
+          <div class="tabs">
+            <button class="tab-btn ${state.hoTab==='overview'?'active':''}" onclick="state.hoTab='overview';renderHoView();">Overview</button>
+            <button class="tab-btn ${state.hoTab==='alerts'?'active':''}" onclick="state.hoTab='alerts';renderHoView();">Peringatan &amp; PICA (${openCount})</button>
+            <button class="tab-btn ${state.hoTab==='ranking'?'active':''}" onclick="state.hoTab='ranking';renderHoView();">Ranking HUB</button>
+            <button class="tab-btn ${state.hoTab==='analytics'?'active':''}" onclick="state.hoTab='analytics';renderHoView();">Analitik Dimensi</button>
+          </div>
+          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <div style="font-size:11px;font-weight:700;color:#64748b;">HEAD OFFICE CONTROL TOWER</div>
+              <div style="font-size:15px;font-weight:800;">Monitoring Self Audit 9 HUB Nasional</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select style="width:auto;margin:0;" onchange="state.tahun=Number(this.value);loadHoDashboard();">
+                <option value="2026" ${state.tahun===2026?'selected':''}>2026</option>
+                <option value="2027" ${state.tahun===2027?'selected':''}>2027</option>
+              </select>
+              <select style="width:auto;margin:0;" onchange="state.kuartal=this.value;loadHoDashboard();">
+                ${['Q1','Q2','Q3','Q4'].map(q => `<option value="${q}" ${state.kuartal===q?'selected':''}>${q}</option>`).join('')}
+              </select>
+              <button class="btn btn-light" onclick="loadHoDashboard()">Refresh</button>
+              <button class="btn btn-primary" onclick="exportExcel()">Export Excel</button>
+            </div>
+          </div>
+          ${contentHtml}
+        </div>
+        <div id="picaModal" class="modal-backdrop hidden"></div>`;
+
+      if (state.hoTab === 'overview') drawHoCharts(submitted);
+    }
+
+    function drawHoCharts(submitted) {
+      if (charts.hubs) charts.hubs.destroy();
+      if (charts.dims) charts.dims.destroy();
+      const ctx1 = document.getElementById('chartHubs');
+      const ctx2 = document.getElementById('chartDims');
+      if (!ctx1 || !ctx2) return;
+
+      charts.hubs = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels: state.hubSummary.map(h => h.hub_name.replace('HUB ', '')),
+          datasets: [{
+            data: state.hubSummary.map(h => h.total ?? 0),
+            backgroundColor: state.hubSummary.map(h => (h.total ?? 0) >= 80 ? '#16a34a' : (h.total > 0 ? '#ffd200' : '#e2e8f0')),
+            borderRadius: 6
+          }]
+        },
+        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } }
+      });
+
+      charts.dims = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: ['Tools', 'Infrastructur', 'Operation', 'People', 'Cont. Imp'],
+          datasets: [{
+            data: ['tools','infra','ops','people','ci'].map(k => submitted.length ? Number((submitted.reduce((a,b) => a + b[k], 0)/submitted.length).toFixed(1)) : 0),
+            backgroundColor: '#111827',
+            borderRadius: 6
+          }]
+        },
+        options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, max: 100 } } }
+      });
+    }
+
+    function openPicaModal(rowKey) {
+      const p = state.picaList.find(x => x.row_key === rowKey);
+      if (!p) return;
+      const modal = document.getElementById('picaModal');
+      modal.classList.remove('hidden');
+      modal.innerHTML = `
+        <div class="modal-box">
+          <h3 style="font-size:15px;font-weight:800;margin-bottom:4px;">Update Pemenuhan Temuan (PICA)</h3>
+          <p style="font-size:12px;color:#64748b;margin-bottom:12px;"><b>${p.hub_name}</b> &bull; ${p.dimension} (${p.sub_element})</p>
+          <label>Status Pemenuhan</label>
+          <select id="mStatus">
+            <option value="Open" ${p.pica_status==='Open'?'selected':''}>Open</option>
+            <option value="On Progress" ${p.pica_status==='On Progress'?'selected':''}>On Progress</option>
+            <option value="Fulfilled" ${p.pica_status==='Fulfilled'?'selected':''}>Fulfilled</option>
+          </select>
+          <label>Target Tanggal Penyelesaian</label>
+          <input type="date" id="mTarget" value="${p.target_date || ''}" />
+          <label>Catatan Tindak Lanjut</label>
+          <textarea id="mNote" rows="3" placeholder="Tulis progres pemenuhan kebutuhan...">${p.follow_up_note || ''}</textarea>
+          <div class="grid-2">
+            <button class="btn btn-light" onclick="document.getElementById('picaModal').classList.add('hidden')">Batal</button>
+            <button class="btn btn-primary" onclick="savePica('${rowKey}')">Simpan Update</button>
+          </div>
+        </div>`;
+    }
+
+    async function savePica(rowKey) {
+      const { error } = await sb.from('audit_data').update({
+        pica_status: document.getElementById('mStatus').value,
+        target_date: document.getElementById('mTarget').value,
+        follow_up_note: document.getElementById('mNote').value,
+        updated_at: new Date().toISOString()
+      }).eq('row_key', rowKey);
+      if (error) return alert('Gagal update: ' + error.message);
+      document.getElementById('picaModal').classList.add('hidden');
+      loadHoDashboard();
+    }
+
+    async function reopenHub(hubName) {
+      if (!confirm(`Buka kunci audit untuk ${hubName}?`)) return;
+      const { error } = await sb.from('summary_submit').update({ status_audit: 'Reopened' }).eq('session_id', `${hubName}_${state.tahun}_${state.kuartal}`);
+      if (error) return alert('Gagal buka kunci: ' + error.message);
+      loadHoDashboard();
+    }
+
+    function exportExcel() {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.hubSummary.map(h => ({
+        HUB: h.hub_name, Status: h.status, 'Total Skor (%)': h.total ?? '-', 'Jumlah PICA': h.pica ?? '-',
+        'Tools (%)': h.tools ?? '-', 'Infrastructur (%)': h.infra ?? '-', 'Operation (%)': h.ops ?? '-',
+        'People (%)': h.people ?? '-', 'Continuous Imp (%)': h.ci ?? '-'
+      }))), 'Summary_HUB');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.picaList.map(p => ({
+        Prioritas: p.urgency, HUB: p.hub_name, Dimensi: p.dimension, Sub_Element: p.sub_element,
+        Deskripsi: p.description, Kondisi: p.kondisi, Remarks: p.remarks, Status: p.pica_status,
+        Target_Date: p.target_date || '-', Tindak_Lanjut: p.follow_up_note || '-', Foto_Bukti: p.evidence_url || '-'
+      }))), 'Temuan_PICA');
+      XLSX.writeFile(wb, `Self_Audit_HUB_UT_${state.tahun}_${state.kuartal}.xlsx`);
+    }
+
+    function copyWaAlert() {
+      const open = state.picaList.filter(p => p.pica_status !== 'Fulfilled');
+      if (!open.length) return alert('Semua temuan sudah Fulfilled!');
+      let msg = `*PERINGATAN PEMENUHAN SELF AUDIT HUB - PT UNITED TRACTORS Tbk (${state.tahun} ${state.kuartal})*\nTotal belum terpenuhi: ${open.length} item\n\n`;
+      open.slice(0, 25).forEach((p, i) => {
+        msg += `${i+1}. [${p.urgency}] *${p.hub_name}* (${p.dimension} ${p.sub_element}): ${p.remarks || p.description}${p.target_date ? ' | Target: ' + p.target_date : ''}\n`;
+      });
+      navigator.clipboard.writeText(msg);
+      alert('Pesan peringatan WA berhasil disalin!');
+    }
+
+    init();
+  </script>
+</body>
+</html>
