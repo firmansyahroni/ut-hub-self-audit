@@ -9,7 +9,7 @@ export const SUPABASE_URL =
 export const SUPABASE_ANON_KEY =
   process.env.SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
-  'sb_publishable_uimlvi1hkd0y7K7G4AjTcw_usb9Iv-x';
+  'TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI';
 
 export default function handler(req, res) {
   const url = String(SUPABASE_URL).trim().replace(/\/+$/, '');

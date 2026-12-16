@@ -200,3 +200,13 @@ INSERT INTO master_checklist (no, dimension, weight, element, sub_element, descr
   (92, 'Continuous Improvements', 0.15, '5.5. Weekly meeting', '5.5.1.', 'Terdapat rapat secara rutin (weekly/monthly) untuk membahas pencapaian KPI HUB.', ''),
   (93, 'Continuous Improvements', 0.15, '5.6. Notulen Transport Meeting', '5.6.1.', 'Adanya notulensi dari setiap rapat yang didistribusikan kepada semua pihak yang berkepentingan.', '')
 ON CONFLICT (no) DO UPDATE SET dimension = EXCLUDED.dimension, weight = EXCLUDED.weight, element = EXCLUDED.element, sub_element = EXCLUDED.sub_element, description = EXCLUDED.description;
+
+-- Berikan hak akses penuh ke role API Supabase (anon & authenticated)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE
+  app_users,
+  master_checklist,
+  master_hub,
+  audit_data,
+  summary_submit
+TO anon, authenticated;
