@@ -1,5 +1,5 @@
 // =========================================================================
-// KONFIGURASI SUPABASE & NOTIFIKASI EMAIL KUARTALAN
+// KONFIGURASI SUPABASE & SMTP EMAIL LANGSUNG DI VERCEL (TANPA APPS SCRIPT)
 // =========================================================================
 export const SUPABASE_URL =
   process.env.SUPABASE_URL ||
@@ -9,27 +9,23 @@ export const SUPABASE_URL =
 export const SUPABASE_ANON_KEY =
   process.env.SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
-  'TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI';
+  'https://keicitiwinuvxjfjkqxr.supabase.co';
 
-// URL Aplikasi Vercel Anda (akan dicantumkan di tombol buka aplikasi dalam email)
+// URL Aplikasi Vercel Anda (dicantumkan di tombol buka aplikasi pada email)
 export const APP_URL =
   process.env.APP_URL ||
   'https://ut-hub-self-audit-jty1.vercel.app';
 
-// PILIH SALAH SATU METODE PENGIRIMAN EMAIL DI BAWAH INI:
-// Opsi A (Paling Praktis & Gratis via Gmail): URL Web App Google Apps Script
-export const GAS_EMAIL_WEBHOOK_URL =
-  process.env.GAS_EMAIL_WEBHOOK_URL ||
-  '';
-
-// Opsi B (Alternatif via Resend API - resend.com):
-export const RESEND_API_KEY =
-  process.env.RESEND_API_KEY ||
-  '';
-
-export const RESEND_FROM_EMAIL =
-  process.env.RESEND_FROM_EMAIL ||
-  'Self Audit HUB UT <onboarding@resend.dev>';
+// PENGATURAN SMTP LANGSUNG (Opsional di sini — bisa juga diatur langsung lewat Web HO!)
+// Contoh Gmail: host = 'smtp.gmail.com', port = 465, secure = true, pass = 16-digit App Password Gmail
+// Contoh Outlook/Office365: host = 'smtp.office365.com', port = 587, secure = false
+export const SMTP_HOST = process.env.SMTP_HOST || '';
+export const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
+export const SMTP_USER = process.env.SMTP_USER || '';
+export const SMTP_PASS = process.env.SMTP_PASS || '';
+export const SMTP_FROM_NAME =
+  process.env.SMTP_FROM_NAME ||
+  'Self Audit HUB - PT United Tractors Tbk';
 
 export default function handler(req, res) {
   const url = String(SUPABASE_URL).trim().replace(/\/+$/, '');
@@ -44,15 +40,13 @@ export default function handler(req, res) {
     anonKey.length > 20 &&
     !anonKey.includes('TEMPEL_ANON_KEY');
 
+  const hasServerSmtp = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS);
+
   res.status(200).json({
     configured: validUrl && validKey,
     supabaseUrl: validUrl ? url : '',
     supabaseAnonKey: validUrl && validKey ? anonKey : '',
-    emailProvider: GAS_EMAIL_WEBHOOK_URL
-      ? 'Google Apps Script (Gmail)'
-      : RESEND_API_KEY
-      ? 'Resend API'
-      : 'Belum dikonfigurasi',
+    emailProvider: hasServerSmtp ? `SMTP (${SMTP_HOST})` : 'Belum dikonfigurasi di server',
     issue: !validUrl
       ? 'Format SUPABASE_URL harus https://<project-id>.supabase.co.'
       : !validKey

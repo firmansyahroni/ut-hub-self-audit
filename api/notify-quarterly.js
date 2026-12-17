@@ -1,11 +1,14 @@
+import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import {
   SUPABASE_URL,
   SUPABASE_ANON_KEY,
   APP_URL,
-  GAS_EMAIL_WEBHOOK_URL,
-  RESEND_API_KEY,
-  RESEND_FROM_EMAIL
+  SMTP_HOST,
+  SMTP_PORT,
+  SMTP_USER,
+  SMTP_PASS,
+  SMTP_FROM_NAME
 } from './config.js';
 
 const EMAIL_SETTINGS_SESSION = '__SYSTEM_CONFIG_EMAIL_SETTINGS__';
@@ -13,15 +16,26 @@ const EMAIL_LOG_SESSION = '__SYSTEM_EMAIL_LOG__';
 
 const DEFAULT_TEMPLATES = {
   quarterly: {
-    subject: '[SELF AUDIT HUB] Pelaksanaan Audit {{HUB_NAME}} - {{KUARTAL}} {{TAHUN}}',
-    headerTitle: 'Notifikasi Pelaksanaan Self Audit HUB ({{KUARTAL}} {{TAHUN}})',
+    subject: '[SELF AUDIT HUB] Pembukaan Audit {{HUB_NAME}} - {{KUARTAL}} {{TAHUN}}',
+    headerTitle: 'Pembukaan Pelaksanaan Self Audit HUB ({{KUARTAL}} {{TAHUN}})',
     greeting: 'Yth. Tim PIC {{HUB_NAME}},',
     body:
       'Dengan hormat,\n\n' +
-      'Memasuki periode {{KUARTAL}} Tahun {{TAHUN}}, kami menginformasikan agar tim operasional {{HUB_NAME}} segera melaksanakan pengisian Digital Self Audit HUB yang mencakup 93 Checkpoint pada 5 Dimensi penilaian (Tools, Infrastructure, Operation, People, dan Continuous Improvement).\n\n' +
+      'Memasuki awal kuartal {{KUARTAL}} Tahun {{TAHUN}}, kami menginformasikan agar tim operasional {{HUB_NAME}} segera melaksanakan pengisian Digital Self Audit HUB yang mencakup 93 Checkpoint pada 5 Dimensi penilaian (Tools, Infrastructure, Operation, People, dan Continuous Improvement).\n\n' +
       'Mohon memastikan setiap temuan (No) dilengkapi catatan rencana perbaikan serta foto bukti lapangan yang jelas sebelum melakukan Submit Final.',
-    buttonText: 'Buka Aplikasi Self Audit HUB',
+    buttonText: 'Mulai Pengisian Self Audit HUB',
     footer: 'Hormat kami, Tim Head Office — Logistic & Transportation Distribution PT United Tractors Tbk.'
+  },
+  monthly_reminder: {
+    subject: '[PENGINGAT AWAL BULAN] {{HUB_NAME}} Belum Submit Self Audit {{KUARTAL}} {{TAHUN}}',
+    headerTitle: 'Pengingat Bulanan — Self Audit Belum Selesai ({{KUARTAL}} {{TAHUN}})',
+    greeting: 'Yth. Tim PIC {{HUB_NAME}},',
+    body:
+      'Dengan hormat,\n\n' +
+      'Berdasarkan pemantauan otomatis Control Tower Head Office per awal bulan ini, status pelaksanaan Digital Self Audit untuk {{HUB_NAME}} pada periode {{KUARTAL}} {{TAHUN}} saat ini masih tercatat: {{STATUS_AUDIT}}.\n\n' +
+      'Mohon segera menyelesaikan seluruh 93 Checkpoint beserta foto bukti pendukung dan menekan tombol Submit Final agar data tercatat pada laporan nasional Head Office.',
+    buttonText: 'Lanjutkan Pengisian Self Audit',
+    footer: 'Pengingat otomatis bulanan — Control Tower Logistic & Transportation Distribution PT United Tractors Tbk.'
   },
   pica_reminder: {
     subject: '[PENGINGAT PICA] {{JUMLAH_PICA}} Temuan Open {{HUB_NAME}} ({{KUARTAL}} {{TAHUN}})',
@@ -47,12 +61,13 @@ const DEFAULT_TEMPLATES = {
   }
 };
 
-function getCurrentWibPeriod() {
+function getCurrentWibInfo() {
   const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const tahun = nowWib.getUTCFullYear();
   const month = nowWib.getUTCMonth() + 1;
   const kuartal = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
-  return { tahun, kuartal };
+  const isQuarterStartMonth = [1, 4, 7, 10].includes(month);
+  return { tahun, kuartal, month, isQuarterStartMonth };
 }
 
 function parseEmails(raw) {
@@ -84,6 +99,7 @@ function applyVars(text, vars) {
     .replace(/\{\{\s*TAHUN\s*\}\}/gi, String(vars.tahun))
     .replace(/\{\{\s*KUARTAL\s*\}\}/gi, String(vars.kuartal))
     .replace(/\{\{\s*JUMLAH_PICA\s*\}\}/gi, String(vars.jumlahPica ?? 0))
+    .replace(/\{\{\s*STATUS_AUDIT\s*\}\}/gi, String(vars.statusAudit || 'Belum Mulai (0/93)'))
     .replace(/\{\{\s*APP_URL\s*\}\}/gi, vars.appUrl);
 }
 
@@ -96,9 +112,12 @@ function formatParagraphsHtml(text) {
 
 function buildCorporateEmailHtml({ mode, tpl, vars, findings = [] }) {
   const isPica = mode === 'pica_reminder';
-  const headerBg = isPica ? '#7f1d1d' : '#111827';
+  const isMonthly = mode === 'monthly_reminder';
+  const headerBg = isPica ? '#7f1d1d' : isMonthly ? '#92400e' : '#111827';
   const headerTag = isPica
     ? 'PENGINGAT TINDAK LANJUT TEMUAN (PICA)'
+    : isMonthly
+    ? 'PENGINGAT AWAL BULAN • BELUM SUBMIT AUDIT'
     : mode === 'broadcast'
     ? 'INFORMASI HEAD OFFICE • PT UNITED TRACTORS Tbk'
     : 'PT UNITED TRACTORS Tbk • LOGISTIC & TRANSPORTATION DISTRIBUTION';
@@ -131,13 +150,14 @@ function buildCorporateEmailHtml({ mode, tpl, vars, findings = [] }) {
         <tbody>${rows}</tbody>
       </table>
       ${findings.length > 15 ? `<p style="font-size:12px;color:#64748b;margin:0 0 12px 0;">...dan ${findings.length - 15} temuan lainnya di dalam portal aplikasi.</p>` : ''}`;
-  } else if (mode === 'quarterly') {
+  } else if (mode === 'quarterly' || isMonthly) {
+    const borderCol = isMonthly ? '#d97706' : '#004b93';
     extraSection = `
-      <div style="background:#f8fafc;border-left:4px solid #004b93;padding:12px 16px;margin:14px 0;border-radius:6px;font-size:13px;">
-        <b>Ringkasan Periode Audit:</b><br/>
+      <div style="background:#f8fafc;border-left:4px solid ${borderCol};padding:12px 16px;margin:14px 0;border-radius:6px;font-size:13px;">
+        <b>Ringkasan Status Audit:</b><br/>
         &bull; Lokasi: ${escapeHtml(vars.hubName)}<br/>
         &bull; Periode: ${escapeHtml(vars.kuartal)} Tahun ${escapeHtml(vars.tahun)}<br/>
-        &bull; Standar: 93 Checkpoint (5 Dimensi Berbobot)
+        &bull; Status Saat Ini: <b>${escapeHtml(vars.statusAudit)}</b>
       </div>`;
   }
 
@@ -162,59 +182,23 @@ function buildCorporateEmailHtml({ mode, tpl, vars, findings = [] }) {
   </div>`;
 }
 
-async function sendSingleEmail({ to, subject, html, gasUrl, resendKey, resendFrom }) {
-  const effectiveGas = String(gasUrl || '').trim();
-  const effectiveResend = String(resendKey || '').trim();
+function createSmtpTransporter(cfg) {
+  const host = String(cfg.host || '').trim();
+  const port = Number(cfg.port || 465);
+  const user = String(cfg.user || '').trim();
+  const pass = String(cfg.pass || '').replace(/\s+/g, '');
 
-  if (effectiveGas) {
-    if (!effectiveGas.startsWith('https://script.google.com/')) {
-      throw new Error('URL Webhook Google Apps Script harus diawali https://script.google.com/macros/s/...');
-    }
-    const resp = await fetch(effectiveGas, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      redirect: 'follow',
-      body: JSON.stringify({ to, subject, html })
-    });
-    const text = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`Google Apps Script HTTP ${resp.status}`);
-    }
-    // Check if Google returned an HTML login/error page instead of JSON
-    if (text.trim().startsWith('<')) {
-      throw new Error('Google Apps Script mengembalikan halaman HTML (pastikan Deploy Web App diatur "Yang memiliki akses: Siapa saja / Anyone").');
-    }
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed && parsed.ok === false) {
-        throw new Error(parsed.error || 'Google Apps Script gagal mengirim email.');
-      }
-    } catch (e) {
-      if (e.message && e.message.includes('Google Apps Script')) throw e;
-    }
-    return { provider: 'Google Apps Script (Gmail)' };
+  if (!host || !user || !pass) {
+    throw new Error('Akun Pengirim SMTP belum diatur. Isi Host, Email Pengirim, dan Sandi Aplikasi (App Password) di menu Notifikasi Kuartalan → Pengaturan Pengirim Email (SMTP).');
   }
 
-  if (effectiveResend) {
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${effectiveResend}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: resendFrom || 'Self Audit HUB UT <onboarding@resend.dev>',
-        to: [to],
-        subject,
-        html
-      })
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.message || `Resend HTTP ${resp.status}`);
-    return { provider: 'Resend', id: data.id };
-  }
-
-  throw new Error('Gateway Email belum dikonfigurasi. Tempel URL Web App Google Apps Script di menu Notifikasi Kuartalan → Pengaturan Gateway Email.');
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+    tls: { rejectUnauthorized: false }
+  });
 }
 
 async function writeEmailLog(sb, { tahun, kuartal, hubCode, hubName, recipientEmail, status, errorMessage, mode }) {
@@ -229,7 +213,6 @@ async function writeEmailLog(sb, { tahun, kuartal, hubCode, hubName, recipientEm
   });
   if (!error) return;
 
-  // Fallback simpan log ke audit_data (tahun=0, kuartal='LOG') agar riwayat tetap muncul meski tabel email_logs belum dibuat
   try {
     const uniqueKey = `__LOG_EMAIL__${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     await sb.from('audit_data').insert({
@@ -266,10 +249,15 @@ export default async function handler(req, res) {
   }
 
   const body = req.method === 'POST' ? (req.body || {}) : {};
-  const def = getCurrentWibPeriod();
-  const tahun = Number(body.tahun || req.query?.tahun || def.tahun);
-  const kuartal = String(body.kuartal || req.query?.kuartal || def.kuartal);
-  const mode = String(body.mode || req.query?.mode || 'quarterly');
+  const wib = getCurrentWibInfo();
+  const tahun = Number(body.tahun || req.query?.tahun || wib.tahun);
+  const kuartal = String(body.kuartal || req.query?.kuartal || wib.kuartal);
+
+  // Jika dipanggil otomatis oleh Vercel Cron (tanpa parameter mode):
+  // - Tanggal 1 Jan, Apr, Jul, Okt => mode 'quarterly' (pembukaan kuartal baru)
+  // - Tanggal 1 bulan lainnya (Feb, Mar, Mei, Jun, Agu, Sep, Nov, Des) => mode 'monthly_reminder' (ingatkan HUB yang belum submit)
+  const autoMode = wib.isQuarterStartMonth ? 'quarterly' : 'monthly_reminder';
+  const mode = String(body.mode || req.query?.mode || autoMode);
   const targetHubCode = body.hub_code || req.query?.hub_code || '';
   const includeSubmitted = Boolean(body.includeSubmitted);
   const resolvedAppUrl = body.appUrl || APP_URL;
@@ -279,9 +267,7 @@ export default async function handler(req, res) {
     const [hubRes, sumRes, audRes, emailCfgRes, settingsRes] = await Promise.all([
       sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
       sb.from('summary_submit').select('hub_name, status_audit').eq('tahun', tahun).eq('kuartal', kuartal),
-      mode === 'pica_reminder'
-        ? sb.from('audit_data').select('*').eq('tahun', tahun).eq('kuartal', kuartal).eq('yes_no', 'No')
-        : Promise.resolve({ data: [], error: null }),
+      sb.from('audit_data').select('hub_name, yes_no, dimension, sub_element, remarks, pica_status, target_date').eq('tahun', tahun).eq('kuartal', kuartal),
       sb.from('audit_data').select('sub_element, remarks').eq('session_id', '__SYSTEM_CONFIG_EMAIL__'),
       sb.from('audit_data').select('sub_element, remarks').eq('session_id', EMAIL_SETTINGS_SESSION)
     ]);
@@ -290,7 +276,7 @@ export default async function handler(req, res) {
     if (sumRes.error) throw sumRes.error;
     if (audRes.error) throw audRes.error;
 
-    // 1. Merge email settings & templates saved from Web UI
+    // 1. Baca konfigurasi SMTP & template yang disimpan dari Web UI (fallback ke api/config.js / Vercel Env Vars)
     const settingsMap = {};
     if (!settingsRes.error && Array.isArray(settingsRes.data)) {
       settingsRes.data.forEach(r => {
@@ -298,9 +284,19 @@ export default async function handler(req, res) {
       });
     }
 
-    const activeGasUrl = String(body.gasWebhookUrl || settingsMap.gas_webhook_url || GAS_EMAIL_WEBHOOK_URL || '').trim();
-    const activeResendKey = String(settingsMap.resend_api_key || RESEND_API_KEY || '').trim();
-    const activeResendFrom = String(settingsMap.resend_from_email || RESEND_FROM_EMAIL || '').trim();
+    let savedSmtp = {};
+    if (settingsMap.smtp_config) {
+      try { savedSmtp = JSON.parse(settingsMap.smtp_config); } catch {}
+    }
+
+    const reqSmtp = body.smtpConfig || {};
+    const activeSmtp = {
+      host: reqSmtp.host || savedSmtp.host || SMTP_HOST || '',
+      port: Number(reqSmtp.port || savedSmtp.port || SMTP_PORT || 465),
+      user: reqSmtp.user || savedSmtp.user || SMTP_USER || '',
+      pass: reqSmtp.pass || savedSmtp.pass || SMTP_PASS || '',
+      fromName: reqSmtp.fromName || savedSmtp.fromName || SMTP_FROM_NAME || 'Self Audit HUB - PT United Tractors Tbk'
+    };
 
     let savedTpl = {};
     const tplKey = `tpl_${mode}`;
@@ -314,7 +310,7 @@ export default async function handler(req, res) {
       ...(body.customTemplate || {})
     };
 
-    // 2. Merge HUB email addresses
+    // 2. Gabungkan email PIC HUB
     const emailCfgMap = {};
     if (!emailCfgRes.error && Array.isArray(emailCfgRes.data)) {
       emailCfgRes.data.forEach(row => {
@@ -330,9 +326,13 @@ export default async function handler(req, res) {
       (sumRes.data || []).filter(s => s.status_audit === 'Submitted').map(s => s.hub_name)
     );
 
+    const draftCountByHub = {};
     const openPicaByHub = {};
     (audRes.data || []).forEach(a => {
-      if (a.pica_status !== 'Fulfilled') {
+      if (a.yes_no) {
+        draftCountByHub[a.hub_name] = (draftCountByHub[a.hub_name] || 0) + 1;
+      }
+      if (a.yes_no === 'No' && a.pica_status !== 'Fulfilled') {
         if (!openPicaByHub[a.hub_name]) openPicaByHub[a.hub_name] = [];
         openPicaByHub[a.hub_name].push(a);
       }
@@ -348,6 +348,7 @@ export default async function handler(req, res) {
       if (mode === 'broadcast') {
         return true;
       }
+      // Untuk 'quarterly' & 'monthly_reminder': lewati HUB yang sudah Submit Final (kecuali tes 1 HUB / includeSubmitted)
       if (!includeSubmitted && !targetHubCode && submittedSet.has(h.hub_name)) return false;
       return true;
     });
@@ -366,6 +367,14 @@ export default async function handler(req, res) {
       });
     }
 
+    let transporter = null;
+    let initErr = '';
+    try {
+      transporter = createSmtpTransporter(activeSmtp);
+    } catch (e) {
+      initErr = e.message;
+    }
+
     const results = [];
     let sent = 0;
     let failed = 0;
@@ -373,12 +382,20 @@ export default async function handler(req, res) {
     for (const h of targets) {
       const emails = parseEmails(h.pic_email);
       const findings = openPicaByHub[h.hub_name] || [];
+      const filledCnt = draftCountByHub[h.hub_name] || 0;
+      const statusAudit = submittedSet.has(h.hub_name)
+        ? 'Submitted (Final)'
+        : filledCnt > 0
+        ? `Draft (${filledCnt}/93 item terisi)`
+        : 'Belum Mulai (0/93 item)';
+
       const vars = {
         hubName: h.hub_name,
         hubCode: h.hub_code,
         tahun,
         kuartal,
         jumlahPica: findings.length,
+        statusAudit,
         appUrl: resolvedAppUrl
       };
       const subject = applyVars(activeTpl.subject, vars);
@@ -388,18 +405,17 @@ export default async function handler(req, res) {
         let status = 'Sent';
         let errMsg = '';
         try {
-          await sendSingleEmail({
+          if (initErr) throw new Error(initErr);
+          await transporter.sendMail({
+            from: `"${activeSmtp.fromName}" <${activeSmtp.user}>`,
             to: emailAddr,
             subject,
-            html,
-            gasUrl: activeGasUrl,
-            resendKey: activeResendKey,
-            resendFrom: activeResendFrom
+            html
           });
           sent++;
         } catch (err) {
           status = 'Failed';
-          errMsg = err.message || 'Gagal mengirim email.';
+          errMsg = err.message || 'Gagal mengirim via SMTP.';
           failed++;
         }
 
@@ -424,7 +440,6 @@ export default async function handler(req, res) {
       mode,
       sent,
       failed,
-      providerConfigured: Boolean(activeGasUrl || activeResendKey),
       results
     });
   } catch (err) {

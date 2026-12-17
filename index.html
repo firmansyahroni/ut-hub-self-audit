@@ -165,7 +165,7 @@
       masterHubs: [],
       hasPicEmailCol: null,
       emailLogs: [],
-      emailGatewayUrl: '',
+      smtpConfig: { host: 'smtp.gmail.com', port: 465, user: '', pass: '', fromName: 'Self Audit HUB - PT United Tractors Tbk' },
       serverEmailProvider: '',
       emailTemplates: null,
       activeTplMode: 'quarterly',
@@ -955,7 +955,12 @@
       if (!settingsRes.error && Array.isArray(settingsRes.data)) {
         settingsRes.data.forEach(r => { if (r.sub_element) settingsMap[r.sub_element] = r.remarks || ''; });
       }
-      state.emailGatewayUrl = settingsMap.gas_webhook_url || '';
+      if (settingsMap.smtp_config) {
+        try {
+          const parsedSmtp = JSON.parse(settingsMap.smtp_config);
+          state.smtpConfig = { ...state.smtpConfig, ...parsedSmtp };
+        } catch {}
+      }
       state.emailTemplates = buildMergedTemplates(settingsMap);
 
       const primaryLogs = logRes.error ? [] : (logRes.data || []);
@@ -1270,64 +1275,108 @@
             </div>
           </div>`;
       } else if (state.hoTab === 'email') {
-        const hasGateway = Boolean(state.emailGatewayUrl) || (state.serverEmailProvider && state.serverEmailProvider !== 'Belum dikonfigurasi');
+        const sc = state.smtpConfig || { host: 'smtp.gmail.com', port: 465, user: '', pass: '', fromName: 'Self Audit HUB - PT United Tractors Tbk' };
+        const hasSmtp = Boolean(sc.host && sc.user && sc.pass) || (state.serverEmailProvider && !state.serverEmailProvider.includes('Belum'));
         const activeMode = state.activeTplMode || 'quarterly';
         const curTpl = (state.emailTemplates && state.emailTemplates[activeMode]) || DEFAULT_EMAIL_TEMPLATES[activeMode];
         const previewHtml = renderEmailPreviewHtml(activeMode, curTpl);
         const resultBannerHtml = renderLastEmailResultBanner();
+        const unsubmittedCount = state.hubSummary.filter(h => h.status !== 'Submitted').length;
 
         contentHtml = `
           <div class="greeting-block anim-enter">
             <div>
-              <div class="greeting-date">Otomasi Kuartalan (1 Jan, 1 Apr, 1 Jul, 1 Okt &bull; 08:00 WIB)</div>
+              <div class="greeting-date">Otomasi Vercel Cron &bull; Tanggal 1 Setiap Bulan Pukul 08:00 WIB</div>
               <h1 class="greeting-title">Notifikasi &amp; Template Email</h1>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <span class="badge ${hasGateway ? 'b-green' : 'b-red'}">${hasGateway ? 'Gateway Email Aktif' : 'Gateway Belum Diatur'}</span>
-              <button class="btn btn-dark btn-sm" onclick="triggerQuarterlyEmail('')">${ic('send')} Kirim ${state.tahun} ${state.kuartal} Sekarang</button>
+              <span class="badge ${hasSmtp ? 'b-green' : 'b-red'}">${hasSmtp ? 'SMTP Aktif' : 'SMTP Belum Diatur'}</span>
+              <button class="btn btn-light btn-sm" onclick="triggerMonthlyReminderEmail('')">${ic('bell')} Ingatkan Belum Audit (${unsubmittedCount})</button>
+              <button class="btn btn-dark btn-sm" onclick="triggerQuarterlyEmail('')">${ic('send')} Kirim ${state.kuartal} ${state.tahun}</button>
             </div>
           </div>
 
           <div id="emailTriggerStatus">${resultBannerHtml}</div>
 
+          <div class="card anim-enter d-1" style="background:linear-gradient(135deg,#f8fafc 0%,#ffffff 100%);">
+            <div class="card-head" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">Jadwal Trigger Otomatis (GitHub + Vercel Cron + Supabase)</div>
+                <div class="card-sub">Berjalan otomatis tanpa Apps Script — sistem otomatis memilih template sesuai tanggal berjalan</div>
+              </div>
+              <span class="badge b-blue">Cron: 0 1 1 * * (08:00 WIB)</span>
+            </div>
+            <div class="grid-2">
+              <div style="background:#ffffff;border:1px solid #eaecf0;border-left:4px solid #111827;border-radius:10px;padding:12px 14px;font-size:12px;">
+                <div style="font-weight:800;color:#101828;margin-bottom:3px;">1. Pembukaan Awal Kuartal</div>
+                <div style="color:#475467;">Setiap <b>1 Januari (Q1), 1 April (Q2), 1 Juli (Q3), 1 Oktober (Q4)</b> pukul 08:00 WIB &rarr; mengirim email pembukaan Self Audit ke seluruh HUB.</div>
+              </div>
+              <div style="background:#ffffff;border:1px solid #eaecf0;border-left:4px solid #d97706;border-radius:10px;padding:12px 14px;font-size:12px;">
+                <div style="font-weight:800;color:#101828;margin-bottom:3px;">2. Pengingat Awal Bulan (Belum Audit)</div>
+                <div style="color:#475467;">Setiap <b>tanggal 1 bulan lainnya</b> (Feb, Mar, Mei, Jun, Agu, Sep, Nov, Des) pukul 08:00 WIB &rarr; cek otomatis tabel <code>summary_submit</code> dan kirim pengingat <b>khusus HUB yang belum Submit Final</b>.</div>
+              </div>
+            </div>
+          </div>
+
           <div class="card anim-enter d-1">
             <div class="card-head" style="margin-bottom:10px;">
               <div>
-                <div class="card-title">1. Pengaturan Gateway Pengirim Email (Gratis via Gmail / Google Apps Script)</div>
-                <div class="card-sub">Tempel URL Web App Google Apps Script Anda di sini agar tombol Tes, Pengingat PICA, dan Broadcast langsung terkirim ke inbox email tujuan.</div>
+                <div class="card-title">1. Pengaturan Pengirim Email SMTP Langsung (Vercel)</div>
+                <div class="card-sub">Kirim langsung dari server Vercel menggunakan Nodemailer (tanpa Apps Script). Simpan sekali di Supabase.</div>
               </div>
-              <button type="button" class="btn btn-light btn-sm" onclick="copyGasScriptCode()">${ic('copy')} Salin Kode Apps Script</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-light btn-sm" onclick="applySmtpPreset('gmail')">Preset Gmail</button>
+                <button type="button" class="btn btn-light btn-sm" onclick="applySmtpPreset('outlook')">Preset Outlook/O365</button>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input type="url" id="inpGasWebhook" value="${escapeAttr(state.emailGatewayUrl)}" placeholder="https://script.google.com/macros/s/AKfycb.../exec" style="flex:1;min-width:260px;margin:0;" />
-              <button type="button" class="btn btn-dark btn-sm" onclick="saveEmailGateway()">${ic('save')} Simpan Gateway</button>
+            <div class="grid-3">
+              <div>
+                <label>SMTP Host</label>
+                <input type="text" id="smtpHost" value="${escapeAttr(sc.host)}" placeholder="smtp.gmail.com" />
+              </div>
+              <div>
+                <label>Port SMTP</label>
+                <input type="number" id="smtpPort" value="${escapeAttr(sc.port)}" placeholder="465 atau 587" />
+              </div>
+              <div>
+                <label>Nama Pengirim</label>
+                <input type="text" id="smtpFromName" value="${escapeAttr(sc.fromName)}" placeholder="Self Audit HUB - PT United Tractors Tbk" />
+              </div>
             </div>
-            ${!hasGateway ? `
-              <div class="gateway-box">
-                <b>Cara Aktifkan Kirim Email (1 Menit):</b>
-                1) Klik <b>Salin Kode Apps Script</b> di kanan atas &rarr; buka <b>script.google.com</b> &rarr; Proyek Baru &rarr; paste &rarr; Save.
-                2) Klik <b>Terapkan (Deploy) &rarr; Deployment Baru &rarr; Aplikasi Web</b> &rarr; Jalankan sebagai: <b>Saya</b>, Yang memiliki akses: <b>Siapa saja (Anyone)</b> &rarr; klik Terapkan &amp; izinkan akses Gmail.
-                3) Salin URL <code>https://script.google.com/macros/s/.../exec</code> lalu tempel di kolom atas dan klik <b>Simpan Gateway</b>.
-              </div>` : ''}
+            <div class="grid-2">
+              <div>
+                <label>Email Pengirim (SMTP User)</label>
+                <input type="email" id="smtpUser" value="${escapeAttr(sc.user)}" placeholder="emailanda@gmail.com atau email@unitedtractors.com" />
+              </div>
+              <div>
+                <label>Sandi Aplikasi (App Password 16 Digit)</label>
+                <input type="password" id="smtpPass" value="${escapeAttr(sc.pass)}" placeholder="xxxx xxxx xxxx xxxx" />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-dark btn-sm" onclick="saveSmtpSettings()">${ic('save')} Simpan Pengaturan SMTP</button>
+              <span style="font-size:11.5px;color:#667085;">Untuk Gmail: aktifkan 2-Step Verification lalu buat <b>App Password</b> di myaccount.google.com/apppasswords.</span>
+            </div>
           </div>
 
           <div class="card anim-enter d-2">
             <div class="card-head" style="margin-bottom:12px;">
               <div>
                 <div class="card-title">2. Template Pesan Semua Pengiriman Email</div>
-                <div class="card-sub">Sesuaikan isi pesan untuk Notifikasi Kuartalan, Pengingat PICA, maupun Broadcast Pengumuman ke semua HUB.</div>
+                <div class="card-sub">Sesuaikan isi pesan untuk 4 jenis email otomatis maupun manual, lengkap dengan pratinjau langsung.</div>
               </div>
             </div>
 
             <div class="tpl-tabs">
-              <button type="button" class="tpl-tab ${activeMode==='quarterly'?'active':''}" onclick="switchTemplateMode('quarterly')">1. Notifikasi Audit Kuartalan</button>
-              <button type="button" class="tpl-tab ${activeMode==='pica_reminder'?'active':''}" onclick="switchTemplateMode('pica_reminder')">2. Pengingat Temuan (PICA)</button>
-              <button type="button" class="tpl-tab ${activeMode==='broadcast'?'active':''}" onclick="switchTemplateMode('broadcast')">3. Pengumuman / Broadcast HUB</button>
+              <button type="button" class="tpl-tab ${activeMode==='quarterly'?'active':''}" onclick="switchTemplateMode('quarterly')">1. Awal Kuartal</button>
+              <button type="button" class="tpl-tab ${activeMode==='monthly_reminder'?'active':''}" onclick="switchTemplateMode('monthly_reminder')">2. Awal Bulan (Belum Audit)</button>
+              <button type="button" class="tpl-tab ${activeMode==='pica_reminder'?'active':''}" onclick="switchTemplateMode('pica_reminder')">3. Pengingat PICA</button>
+              <button type="button" class="tpl-tab ${activeMode==='broadcast'?'active':''}" onclick="switchTemplateMode('broadcast')">4. Broadcast Umum</button>
             </div>
 
             <div class="var-chips">
               <span style="font-size:11px;color:#667085;font-weight:600;align-self:center;">Variabel otomatis (klik untuk salin):</span>
-              ${['{{HUB_NAME}}','{{HUB_CODE}}','{{KUARTAL}}','{{TAHUN}}','{{JUMLAH_PICA}}'].map(v => `
+              ${['{{HUB_NAME}}','{{HUB_CODE}}','{{KUARTAL}}','{{TAHUN}}','{{STATUS_AUDIT}}','{{JUMLAH_PICA}}'].map(v => `
                 <button type="button" class="var-chip" onclick="copyVarPlaceholder('${v}')">${v}</button>
               `).join('')}
             </div>
@@ -1364,7 +1413,7 @@
 
                 <div style="margin-top:14px;padding-top:14px;border-top:1px solid #eaecf0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                   <select id="tplTargetHub" style="width:auto;min-width:210px;margin:0;padding:7px 10px;font-size:12px;" onchange="state.broadcastTarget=this.value;">
-                    <option value="ALL" ${state.broadcastTarget==='ALL'?'selected':''}>Kirim ke Semua HUB Beremail</option>
+                    <option value="ALL" ${state.broadcastTarget==='ALL'?'selected':''}>Kirim ke Semua HUB Sesuai Aturan</option>
                     ${state.masterHubs.map(h => `<option value="${h.hub_code}" ${state.broadcastTarget===h.hub_code?'selected':''}>Hanya ${h.hub_name}</option>`).join('')}
                   </select>
                   <button type="button" class="btn btn-primary btn-sm" onclick="sendActiveTemplateNow()">${ic('send')} Kirim Template Ini Sekarang</button>
@@ -1970,15 +2019,26 @@
 
     const DEFAULT_EMAIL_TEMPLATES = {
       quarterly: {
-        subject: '[SELF AUDIT HUB] Pelaksanaan Audit {{HUB_NAME}} - {{KUARTAL}} {{TAHUN}}',
-        headerTitle: 'Notifikasi Pelaksanaan Self Audit HUB ({{KUARTAL}} {{TAHUN}})',
+        subject: '[SELF AUDIT HUB] Pembukaan Audit {{HUB_NAME}} - {{KUARTAL}} {{TAHUN}}',
+        headerTitle: 'Pembukaan Pelaksanaan Self Audit HUB ({{KUARTAL}} {{TAHUN}})',
         greeting: 'Yth. Tim PIC {{HUB_NAME}},',
         body:
           'Dengan hormat,\n\n' +
-          'Memasuki periode {{KUARTAL}} Tahun {{TAHUN}}, kami menginformasikan agar tim operasional {{HUB_NAME}} segera melaksanakan pengisian Digital Self Audit HUB yang mencakup 93 Checkpoint pada 5 Dimensi penilaian (Tools, Infrastructure, Operation, People, dan Continuous Improvement).\n\n' +
+          'Memasuki awal kuartal {{KUARTAL}} Tahun {{TAHUN}}, kami menginformasikan agar tim operasional {{HUB_NAME}} segera melaksanakan pengisian Digital Self Audit HUB yang mencakup 93 Checkpoint pada 5 Dimensi penilaian (Tools, Infrastructure, Operation, People, dan Continuous Improvement).\n\n' +
           'Mohon memastikan setiap temuan (No) dilengkapi catatan rencana perbaikan serta foto bukti lapangan yang jelas sebelum melakukan Submit Final.',
-        buttonText: 'Buka Aplikasi Self Audit HUB',
+        buttonText: 'Mulai Pengisian Self Audit HUB',
         footer: 'Hormat kami, Tim Head Office — Logistic & Transportation Distribution PT United Tractors Tbk.'
+      },
+      monthly_reminder: {
+        subject: '[PENGINGAT AWAL BULAN] {{HUB_NAME}} Belum Submit Self Audit {{KUARTAL}} {{TAHUN}}',
+        headerTitle: 'Pengingat Bulanan — Self Audit Belum Selesai ({{KUARTAL}} {{TAHUN}})',
+        greeting: 'Yth. Tim PIC {{HUB_NAME}},',
+        body:
+          'Dengan hormat,\n\n' +
+          'Berdasarkan pemantauan otomatis Control Tower Head Office per awal bulan ini, status pelaksanaan Digital Self Audit untuk {{HUB_NAME}} pada periode {{KUARTAL}} {{TAHUN}} saat ini masih tercatat: {{STATUS_AUDIT}}.\n\n' +
+          'Mohon segera menyelesaikan seluruh 93 Checkpoint beserta foto bukti pendukung dan menekan tombol Submit Final agar data tercatat pada laporan nasional Head Office.',
+        buttonText: 'Lanjutkan Pengisian Self Audit',
+        footer: 'Pengingat otomatis bulanan — Control Tower Logistic & Transportation Distribution PT United Tractors Tbk.'
       },
       pica_reminder: {
         subject: '[PENGINGAT PICA] {{JUMLAH_PICA}} Temuan Open {{HUB_NAME}} ({{KUARTAL}} {{TAHUN}})',
@@ -2006,7 +2066,7 @@
 
     function buildMergedTemplates(settingsMap) {
       const merged = {};
-      ['quarterly', 'pica_reminder', 'broadcast'].forEach(mode => {
+      ['quarterly', 'monthly_reminder', 'pica_reminder', 'broadcast'].forEach(mode => {
         let parsed = {};
         if (settingsMap && settingsMap[`tpl_${mode}`]) {
           try { parsed = JSON.parse(settingsMap[`tpl_${mode}`]); } catch {}
@@ -2023,11 +2083,14 @@
         .replace(/\{\{\s*TAHUN\s*\}\}/gi, String(vars.tahun))
         .replace(/\{\{\s*KUARTAL\s*\}\}/gi, String(vars.kuartal))
         .replace(/\{\{\s*JUMLAH_PICA\s*\}\}/gi, String(vars.jumlahPica))
+        .replace(/\{\{\s*STATUS_AUDIT\s*\}\}/gi, String(vars.statusAudit))
         .replace(/\{\{\s*APP_URL\s*\}\}/gi, vars.appUrl);
     }
 
     function renderEmailPreviewHtml(mode, tpl) {
       const sampleHub = state.masterHubs.find(h => h.hub_code === 'HCK1') || state.masterHubs[0] || { hub_code: 'HCK1', hub_name: 'HUB Jakarta (HCK1)' };
+      const sumSample = state.hubSummary.find(h => h.hub_code === sampleHub.hub_code);
+      const sampleStatus = sumSample ? sumSample.status : 'Belum Mulai (0/93 item)';
       const sampleOpen = state.picaList.filter(p => p.hub_name === sampleHub.hub_name && p.pica_status !== 'Fulfilled').length || 3;
       const vars = {
         hubName: sampleHub.hub_name,
@@ -2035,10 +2098,12 @@
         tahun: state.tahun,
         kuartal: state.kuartal,
         jumlahPica: sampleOpen,
+        statusAudit: sampleStatus,
         appUrl: window.location.origin || 'https://ut-hub-self-audit-jty1.vercel.app'
       };
       const isPica = mode === 'pica_reminder';
-      const headerBg = isPica ? '#7f1d1d' : '#111827';
+      const isMonthly = mode === 'monthly_reminder';
+      const headerBg = isPica ? '#7f1d1d' : isMonthly ? '#92400e' : '#111827';
       const subject = escapeAttr(applyTemplateVarsClient(tpl.subject, vars));
       const headerTitle = escapeAttr(applyTemplateVarsClient(tpl.headerTitle, vars));
       const greeting = escapeAttr(applyTemplateVarsClient(tpl.greeting, vars));
@@ -2048,7 +2113,11 @@
         .join('');
       const buttonText = escapeAttr(applyTemplateVarsClient(tpl.buttonText || 'Buka Aplikasi Self Audit HUB', vars));
       const footer = escapeAttr(applyTemplateVarsClient(tpl.footer, vars));
-      const picaMock = isPica ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;margin:10px 0;font-size:11px;color:#991b1b;"><b>[Tabel Otomatis]</b> Daftar ${sampleOpen} temuan PICA Open milik ${escapeAttr(sampleHub.hub_name)} akan disisipkan otomatis di sini.</div>` : '';
+      const extraMock = isPica
+        ? `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;margin:10px 0;font-size:11px;color:#991b1b;"><b>[Tabel Otomatis]</b> Daftar ${sampleOpen} temuan PICA Open milik ${escapeAttr(sampleHub.hub_name)} akan disisipkan otomatis.</div>`
+        : (mode === 'quarterly' || isMonthly)
+        ? `<div style="background:#f8fafc;border-left:3px solid ${isMonthly?'#d97706':'#004b93'};border-radius:6px;padding:8px 10px;margin:10px 0;font-size:11px;color:#334155;"><b>Ringkasan Status Audit:</b> ${escapeAttr(sampleHub.hub_name)} &bull; ${state.kuartal} ${state.tahun} &bull; <b>${escapeAttr(sampleStatus)}</b></div>`
+        : '';
 
       return `
         <div class="email-preview-meta">
@@ -2063,7 +2132,7 @@
           <div style="padding:16px;color:#0f172a;font-size:12px;line-height:1.55;">
             <p style="margin:0 0 8px 0;font-weight:700;">${greeting}</p>
             ${bodyHtml}
-            ${picaMock}
+            ${extraMock}
             <div style="text-align:center;margin:14px 0;">
               <span style="display:inline-block;background:#ffd200;color:#111827;font-weight:700;padding:8px 16px;border-radius:6px;font-size:12px;">${buttonText}</span>
             </div>
@@ -2093,6 +2162,21 @@
         </div>`;
     }
 
+    function applySmtpPreset(provider) {
+      const hostEl = document.getElementById('smtpHost');
+      const portEl = document.getElementById('smtpPort');
+      if (!hostEl || !portEl) return;
+      if (provider === 'gmail') {
+        hostEl.value = 'smtp.gmail.com';
+        portEl.value = '465';
+        showToast('Preset Gmail diterapkan (smtp.gmail.com : 465)', 'info');
+      } else {
+        hostEl.value = 'smtp.office365.com';
+        portEl.value = '587';
+        showToast('Preset Outlook/Office 365 diterapkan (smtp.office365.com : 587)', 'info');
+      }
+    }
+
     function switchTemplateMode(mode) {
       state.activeTplMode = mode;
       renderHoView();
@@ -2109,12 +2193,6 @@
     function copyVarPlaceholder(v) {
       navigator.clipboard.writeText(v);
       showToast(`Variabel ${v} disalin`, 'success');
-    }
-
-    function copyGasScriptCode() {
-      const code = `function doPost(e) {\n  try {\n    var data = JSON.parse(e.postData.contents);\n    GmailApp.sendEmail(data.to, data.subject, '', {\n      htmlBody: data.html,\n      name: 'Self Audit HUB - PT United Tractors Tbk'\n    });\n    return ContentService.createTextOutput(JSON.stringify({ ok: true }))\n      .setMimeType(ContentService.MimeType.JSON);\n  } catch (err) {\n    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message }))\n      .setMimeType(ContentService.MimeType.JSON);\n  }\n}`;
-      navigator.clipboard.writeText(code);
-      showToast('Kode Google Apps Script disalin! Tempel di script.google.com', 'success');
     }
 
     async function persistEmailSetting(key, value) {
@@ -2140,15 +2218,21 @@
       return error;
     }
 
-    async function saveEmailGateway() {
-      const val = (document.getElementById('inpGasWebhook')?.value || '').trim();
-      if (val && !val.startsWith('https://script.google.com/')) {
-        return showToast('URL harus diawali https://script.google.com/macros/s/...', 'error');
+    async function saveSmtpSettings() {
+      const host = (document.getElementById('smtpHost')?.value || '').trim();
+      const port = Number(document.getElementById('smtpPort')?.value || 465);
+      const user = (document.getElementById('smtpUser')?.value || '').trim();
+      const pass = (document.getElementById('smtpPass')?.value || '').replace(/\s+/g, '');
+      const fromName = (document.getElementById('smtpFromName')?.value || 'Self Audit HUB - PT United Tractors Tbk').trim();
+
+      if (!host || !user || !pass) {
+        return showToast('SMTP Host, Email Pengirim, dan Sandi Aplikasi wajib diisi.', 'error');
       }
-      const err = await persistEmailSetting('gas_webhook_url', val);
-      if (err) return showToast('Gagal menyimpan gateway: ' + err.message, 'error');
-      state.emailGatewayUrl = val;
-      showToast(val ? 'Gateway Email Google Apps Script tersimpan!' : 'Gateway Email dikosongkan', 'success');
+      const cfg = { host, port, user, pass, fromName };
+      const err = await persistEmailSetting('smtp_config', JSON.stringify(cfg));
+      if (err) return showToast('Gagal menyimpan SMTP: ' + err.message, 'error');
+      state.smtpConfig = cfg;
+      showToast('Pengaturan Pengirim SMTP berhasil disimpan!', 'success');
       renderHoView();
     }
 
@@ -2187,7 +2271,7 @@
         return showToast('Pengiriman email hanya berjalan melalui domain Vercel.', 'error');
       }
       const box = document.getElementById('emailTriggerStatus') || document.getElementById('picaReminderStatus');
-      if (box) box.innerHTML = '<span class="badge b-amber">Sedang mengirim email...</span>';
+      if (box) box.innerHTML = '<span class="badge b-amber">Sedang mengirim email via SMTP Vercel...</span>';
       try {
         const res = await fetch('/api/notify-quarterly', {
           method: 'POST',
@@ -2198,7 +2282,7 @@
             mode,
             hub_code: singleHubCode,
             includeSubmitted,
-            gasWebhookUrl: state.emailGatewayUrl || '',
+            smtpConfig: state.smtpConfig || {},
             customTemplate,
             appUrl: window.location.origin
           })
@@ -2209,7 +2293,7 @@
         if (data.sent > 0 && data.failed === 0) {
           showToast(`Berhasil mengirim ${data.sent} email!`, 'success');
         } else if (data.sent > 0 && data.failed > 0) {
-          showToast(`Terkirim ${data.sent}, Gagal ${data.failed}. Lihat detail di kotak status.`, 'error');
+          showToast(`Terkirim ${data.sent}, Gagal ${data.failed}. Lihat rincian di atas.`, 'error');
         } else {
           const firstErr = (data.results && data.results[0] && data.results[0].error) || data.message || 'Tidak ada email yang terkirim.';
           showToast(firstErr, 'error');
@@ -2233,8 +2317,13 @@
         buttonText: (document.getElementById('tplButtonText')?.value || '').trim(),
         footer: (document.getElementById('tplFooter')?.value || '').trim()
       };
-      const labelMode = mode === 'quarterly' ? 'Notifikasi Audit Kuartalan' : mode === 'pica_reminder' ? 'Pengingat PICA' : 'Broadcast Pengumuman';
-      const ok = confirm(`Kirim email "${labelMode}" sekarang ke ${target || 'semua HUB yang memiliki email'}?`);
+      const labelMap = {
+        quarterly: 'Pembukaan Audit Kuartalan',
+        monthly_reminder: 'Pengingat Awal Bulan (Belum Audit)',
+        pica_reminder: 'Pengingat PICA',
+        broadcast: 'Broadcast Pengumuman'
+      };
+      const ok = confirm(`Kirim email "${labelMap[mode] || mode}" sekarang ke ${target || 'seluruh HUB sesuai target'}?`);
       if (!ok) return;
       await persistEmailSetting(`tpl_${mode}`, JSON.stringify(tpl));
       if (!state.emailTemplates) state.emailTemplates = buildMergedTemplates({});
@@ -2243,11 +2332,16 @@
     }
 
     async function triggerQuarterlyEmail(singleHubCode = '') {
-      const ok = confirm(singleHubCode ? `Kirim tes email notifikasi ke ${singleHubCode}?` : `Kirim notifikasi ${state.tahun} ${state.kuartal} ke seluruh HUB yang belum Submit?`);
+      const ok = confirm(singleHubCode ? `Kirim tes email notifikasi ke ${singleHubCode}?` : `Kirim notifikasi ${state.kuartal} ${state.tahun} ke seluruh HUB yang belum Submit?`);
       if (!ok) return;
       await sendEmailDispatch({ mode: 'quarterly', singleHubCode, includeSubmitted: Boolean(singleHubCode) });
     }
 
+    async function triggerMonthlyReminderEmail(singleHubCode = '') {
+      const ok = confirm(singleHubCode ? `Kirim pengingat belum audit ke ${singleHubCode}?` : `Kirim pengingat bulanan ${state.kuartal} ${state.tahun} ke semua HUB yang belum Submit Final?`);
+      if (!ok) return;
+      await sendEmailDispatch({ mode: 'monthly_reminder', singleHubCode, includeSubmitted: Boolean(singleHubCode) });
+    }
 
     function parseEmailList(raw) {
       const seen = new Set();
