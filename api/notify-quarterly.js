@@ -137,17 +137,32 @@ export default async function handler(req, res) {
 
   try {
     const sb = createClient(url, anonKey);
-    const [hubRes, sumRes, audRes] = await Promise.all([
+    const [hubRes, sumRes, audRes, emailCfgRes] = await Promise.all([
       sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
       sb.from('summary_submit').select('hub_name, status_audit').eq('tahun', tahun).eq('kuartal', kuartal),
       mode === 'pica_reminder'
         ? sb.from('audit_data').select('*').eq('tahun', tahun).eq('kuartal', kuartal).eq('yes_no', 'No')
-        : Promise.resolve({ data: [], error: null })
+        : Promise.resolve({ data: [], error: null }),
+      sb.from('audit_data').select('sub_element, remarks').eq('session_id', '__SYSTEM_CONFIG_EMAIL__')
     ]);
 
     if (hubRes.error) throw hubRes.error;
     if (sumRes.error) throw sumRes.error;
     if (audRes.error) throw audRes.error;
+
+    const emailCfgMap = {};
+    if (!emailCfgRes.error && Array.isArray(emailCfgRes.data)) {
+      emailCfgRes.data.forEach(row => {
+        if (row.sub_element) emailCfgMap[row.sub_element] = row.remarks || '';
+      });
+    }
+    const mergedHubs = (hubRes.data || []).map(h => {
+      const colEmail = String(h.pic_email || '').trim();
+      return {
+        ...h,
+        pic_email: colEmail || emailCfgMap[h.hub_code] || ''
+      };
+    });
 
     const submittedSet = new Set(
       (sumRes.data || []).filter(s => s.status_audit === 'Submitted').map(s => s.hub_name)
@@ -161,7 +176,7 @@ export default async function handler(req, res) {
       }
     });
 
-    const targets = (hubRes.data || []).filter(h => {
+    const targets = mergedHubs.filter(h => {
       if (targetHubCode && h.hub_code !== targetHubCode) return false;
       const emails = parseEmails(h.pic_email);
       if (emails.length === 0) return false;
@@ -212,15 +227,17 @@ export default async function handler(req, res) {
           failed++;
         }
         results.push({ hub_code: h.hub_code, hub_name: h.hub_name, email: emailAddr, status, error: errMsg });
-        await sb.from('email_logs').insert({
-          tahun,
-          kuartal,
-          hub_code: h.hub_code,
-          hub_name: h.hub_name,
-          recipient_email: emailAddr,
-          status,
-          error_message: errMsg
-        });
+        try {
+          await sb.from('email_logs').insert({
+            tahun,
+            kuartal,
+            hub_code: h.hub_code,
+            hub_name: h.hub_name,
+            recipient_email: emailAddr,
+            status,
+            error_message: errMsg
+          });
+        } catch {}
       }
     }
 

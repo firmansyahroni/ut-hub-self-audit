@@ -14,7 +14,7 @@ export const SUPABASE_ANON_KEY =
 // URL Aplikasi Vercel Anda (akan dicantumkan di tombol buka aplikasi dalam email)
 export const APP_URL =
   process.env.APP_URL ||
-  'https://ut-hub-self-audit.vercel.app';
+  'https://ut-hub-self-audit-jty1.vercel.app';
 
 // PILIH SALAH SATU METODE PENGIRIMAN EMAIL DI BAWAH INI:
 // Opsi A (Paling Praktis & Gratis via Gmail): URL Web App Google Apps Script

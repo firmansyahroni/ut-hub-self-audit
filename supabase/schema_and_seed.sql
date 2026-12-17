@@ -229,3 +229,6 @@ CREATE TABLE IF NOT EXISTS email_logs (
 ALTER TABLE email_logs DISABLE ROW LEVEL SECURITY;
 GRANT ALL PRIVILEGES ON TABLE email_logs TO anon, authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+-- Reload schema cache PostgREST agar kolom baru langsung terbaca API
+NOTIFY pgrst, 'reload schema';

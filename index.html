@@ -163,6 +163,7 @@
       picaList: [],
       topIssues: [],
       masterHubs: [],
+      hasPicEmailCol: null,
       emailLogs: [],
       appUsers: [],
       allAuditPhotos: [],
@@ -914,16 +915,33 @@
     /* ==================== HO SELVO-INSPIRED EXECUTIVE DASHBOARD ==================== */
     async function loadHoDashboard() {
       document.getElementById('appRoot').innerHTML = `<div class="container-sm"><div class="card" style="text-align:center;color:#667085;">Memuat Control Tower Head Office...</div></div>`;
-      const [hubRes, chkRes, sumRes, audRes, logRes, usrRes] = await Promise.all([
+      const [hubRes, chkRes, sumRes, audRes, logRes, usrRes, emailCfgRes] = await Promise.all([
         sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
         sb.from('master_checklist').select('*').order('no', { ascending: true }),
         sb.from('summary_submit').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
         sb.from('audit_data').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
         sb.from('email_logs').select('*').order('sent_at', { ascending: false }).limit(50),
-        sb.from('app_users').select('*').order('role', { ascending: true })
+        sb.from('app_users').select('*').order('role', { ascending: true }),
+        sb.from('audit_data').select('sub_element, remarks').eq('session_id', '__SYSTEM_CONFIG_EMAIL__')
       ]);
 
-      const masterHubs = hubRes.data || [];
+      const emailCfgMap = {};
+      if (!emailCfgRes.error && Array.isArray(emailCfgRes.data)) {
+        emailCfgRes.data.forEach(row => {
+          if (row.sub_element) emailCfgMap[row.sub_element] = row.remarks || '';
+        });
+      }
+
+      const rawHubs = hubRes.data || [];
+      state.hasPicEmailCol = rawHubs.length > 0 && Object.prototype.hasOwnProperty.call(rawHubs[0], 'pic_email');
+      const masterHubs = rawHubs.map(h => {
+        const colVal = String(h.pic_email || '').trim();
+        const fbVal = String(emailCfgMap[h.hub_code] || '').trim();
+        return {
+          ...h,
+          pic_email: state.hasPicEmailCol ? (colVal || fbVal) : fbVal
+        };
+      });
       state.masterHubs = masterHubs;
       state.emailLogs = logRes.error ? [] : (logRes.data || []);
       state.appUsers = usrRes.error ? [] : (usrRes.data || []);
@@ -1409,13 +1427,13 @@
                         <td>
                           <div class="email-chips">
                             ${emails.length === 0 ? '<span style="font-size:11.5px;color:#98a2b3;">Belum ada email terdaftar</span>' : emails.map(em => `
-                              <span class="email-chip">${em} <button type="button" title="Hapus email" onclick="removeHubEmail('${h.hub_code}', '${em.replace(/'/g,'')}')">&times;</button></span>
+                              <span class="email-chip">${escapeAttr(em)} <button type="button" title="Hapus email" onclick="removeHubEmail('${h.hub_code}', '${em.replace(/'/g,'')}')">&times;</button></span>
                             `).join('')}
                           </div>
                         </td>
                         <td style="min-width:250px;">
                           <div class="email-add-row">
-                            <input type="email" id="addEm_${h.hub_code}" placeholder="nama@unitedtractors.com" />
+                            <input type="email" id="addEm_${h.hub_code}" placeholder="nama@unitedtractors.com" onkeydown="if(event.key==='Enter'){event.preventDefault();addHubEmail('${h.hub_code}');}" />
                             <button type="button" class="btn btn-dark btn-sm" onclick="addHubEmail('${h.hub_code}')">${ic('plus')} Tambah</button>
                           </div>
                         </td>
@@ -1430,21 +1448,21 @@
             <div class="card-head">
               <div>
                 <div class="card-title">Tambah / Edit Akun Login Aplikasi</div>
-                <div class="card-sub">Kelola akun Head Office dan PIC 9 HUB</div>
+                <div class="card-sub">Kelola akun Head Office dan seluruh HUB</div>
               </div>
             </div>
             <div class="grid-3">
               <div>
                 <label>Username</label>
-                <input type="text" id="ufUser" value="${uf.username}" placeholder="contoh: hub_hbpn2" required />
+                <input type="text" id="ufUser" value="${escapeAttr(uf.username)}" placeholder="contoh: hub_hbpn2" required />
               </div>
               <div>
                 <label>Password</label>
-                <input type="text" id="ufPass" value="${uf.password}" placeholder="Password login" required />
+                <input type="text" id="ufPass" value="${escapeAttr(uf.password)}" placeholder="Password login" required />
               </div>
               <div>
                 <label>Role</label>
-                <select id="ufRole" onchange="state.userForm.role=this.value;renderHoView();">
+                <select id="ufRole" onchange="onUserRoleChange(this.value);">
                   <option value="HUB" ${uf.role==='HUB'?'selected':''}>PIC HUB</option>
                   <option value="HO" ${uf.role==='HO'?'selected':''}>Head Office (Admin)</option>
                 </select>
@@ -1452,8 +1470,9 @@
             </div>
             <div class="grid-2">
               <div>
-                <label>Lokasi HUB</label>
-                <select id="ufHub" ${uf.role==='HO'?'disabled':''}>
+                <label>Lokasi</label>
+                <select id="ufHub" onchange="state.userForm.hub_code=this.value;">
+                  <option value="ALL" ${uf.hub_code==='ALL'?'selected':''}>Head Office</option>
                   ${state.masterHubs.map(h => `<option value="${h.hub_code}" ${uf.hub_code===h.hub_code?'selected':''}>${h.hub_name}</option>`).join('')}
                 </select>
               </div>
@@ -1475,7 +1494,7 @@
             <div class="card-head"><div class="card-title">Daftar Akun Login Terdaftar (${state.appUsers.length})</div></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Username</th><th>Password</th><th>Role</th><th>Lokasi HUB</th><th>Status</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>Username</th><th>Password</th><th>Role</th><th>Lokasi</th><th>Status</th><th>Aksi</th></tr></thead>
                 <tbody>
                   ${state.appUsers.map(u => `
                     <tr>
@@ -1737,12 +1756,73 @@
       showToast('Pesan peringatan WA disalin', 'success');
     }
 
+    const EMAIL_CFG_SESSION = '__SYSTEM_CONFIG_EMAIL__';
+
+    function escapeAttr(val) {
+      return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function isMissingPicEmailColError(err) {
+      if (!err) return false;
+      const msg = String(err.message || '').toLowerCase();
+      const code = String(err.code || '').toUpperCase();
+      return code === 'PGRST204' || code === '42703' || msg.includes('pic_email') || msg.includes('schema cache');
+    }
+
+    async function persistHubEmails(hubCode, emailList) {
+      const joined = emailList.join(', ');
+      if (state.hasPicEmailCol !== false) {
+        const { error } = await sb.from('master_hub').update({ pic_email: joined }).eq('hub_code', hubCode);
+        if (!error) {
+          await sb.from('audit_data').delete().eq('row_key', `__CFG_EMAIL__${hubCode}`);
+          return { ok: true, mode: 'master_hub' };
+        }
+        if (!isMissingPicEmailColError(error)) {
+          return { ok: false, error };
+        }
+        state.hasPicEmailCol = false;
+      }
+
+      const { error: fbErr } = await sb.from('audit_data').upsert({
+        row_key: `__CFG_EMAIL__${hubCode}`,
+        session_id: EMAIL_CFG_SESSION,
+        hub_name: hubCode,
+        tahun: 0,
+        kuartal: 'CFG',
+        no: 0,
+        dimension: 'CONFIG',
+        element: 'PIC_EMAIL',
+        sub_element: hubCode,
+        yes_no: '',
+        kondisi: '',
+        remarks: joined,
+        evidence_url: '',
+        pica_status: '',
+        target_date: '',
+        follow_up_note: '',
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'row_key' });
+
+      if (fbErr) return { ok: false, error: fbErr };
+      return { ok: true, mode: 'audit_data_cfg' };
+    }
+
+    function syncLocalHubEmails(hubCode, emailList) {
+      const joined = emailList.join(', ');
+      state.masterHubs = state.masterHubs.map(h => h.hub_code === hubCode ? { ...h, pic_email: joined } : h);
+    }
+
     async function saveHubEmail(hubCode) {
-      const val = (document.getElementById(`picEmail_${hubCode}`)?.value || '').trim();
-      const { error } = await sb.from('master_hub').update({ pic_email: val }).eq('hub_code', hubCode);
-      if (error) return showToast('Gagal simpan email: ' + error.message, 'error');
+      const raw = (document.getElementById(`picEmail_${hubCode}`)?.value || '').trim();
+      const parsed = parseEmailList(raw);
+      if (raw && parsed.length === 0) {
+        return showToast('Format alamat email tidak valid.', 'error');
+      }
+      const res = await persistHubEmails(hubCode, parsed);
+      if (!res.ok) return showToast('Gagal simpan email: ' + res.error.message, 'error');
+      syncLocalHubEmails(hubCode, parsed);
       showToast(`Email PIC ${hubCode} tersimpan`, 'success');
-      loadHoDashboard();
+      renderHoView();
     }
 
     async function triggerQuarterlyEmail(singleHubCode = '') {
@@ -1770,41 +1850,76 @@
 
 
     function parseEmailList(raw) {
-      return String(raw || '').split(/[,;\n]+/).map(s => s.trim()).filter(s => s.includes('@') && s.includes('.'));
+      const seen = new Set();
+      return String(raw || '')
+        .split(/[,;\n]+/)
+        .map(s => s.trim())
+        .filter(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))
+        .filter(s => {
+          const key = s.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
     }
 
     async function addHubEmail(hubCode) {
       const inp = document.getElementById(`addEm_${hubCode}`);
       const newEm = (inp?.value || '').trim().toLowerCase();
-      if (!newEm || !newEm.includes('@') || !newEm.includes('.')) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEm)) {
         return showToast('Format alamat email tidak valid.', 'error');
       }
       const hub = state.masterHubs.find(h => h.hub_code === hubCode);
       const list = parseEmailList(hub?.pic_email);
-      if (list.includes(newEm)) return showToast('Email tersebut sudah terdaftar.', 'info');
+      if (list.some(e => e.toLowerCase() === newEm)) {
+        return showToast('Email tersebut sudah terdaftar.', 'info');
+      }
       list.push(newEm);
-      const { error } = await sb.from('master_hub').update({ pic_email: list.join(', ') }).eq('hub_code', hubCode);
-      if (error) return showToast('Gagal menambah email: ' + error.message, 'error');
+      const res = await persistHubEmails(hubCode, list);
+      if (!res.ok) return showToast('Gagal menambah email: ' + res.error.message, 'error');
+      syncLocalHubEmails(hubCode, list);
       showToast(`Email ${newEm} ditambahkan ke ${hubCode}`, 'success');
-      loadHoDashboard();
+      renderHoView();
     }
 
     async function removeHubEmail(hubCode, emailToRemove) {
       if (!confirm(`Hapus email ${emailToRemove} dari daftar penerima ${hubCode}?`)) return;
       const hub = state.masterHubs.find(h => h.hub_code === hubCode);
       const list = parseEmailList(hub?.pic_email).filter(e => e.toLowerCase() !== emailToRemove.toLowerCase());
-      const { error } = await sb.from('master_hub').update({ pic_email: list.join(', ') }).eq('hub_code', hubCode);
-      if (error) return showToast('Gagal menghapus email: ' + error.message, 'error');
+      const res = await persistHubEmails(hubCode, list);
+      if (!res.ok) return showToast('Gagal menghapus email: ' + res.error.message, 'error');
+      syncLocalHubEmails(hubCode, list);
       showToast(`Email ${emailToRemove} dihapus`, 'success');
-      loadHoDashboard();
+      renderHoView();
+    }
+
+    function onUserRoleChange(newRole) {
+      state.userForm.role = newRole;
+      const hubSel = document.getElementById('ufHub');
+      if (hubSel) {
+        if (newRole === 'HO') {
+          hubSel.value = 'ALL';
+          state.userForm.hub_code = 'ALL';
+        } else if (hubSel.value === 'ALL' && state.masterHubs.length > 0) {
+          hubSel.value = state.masterHubs[0].hub_code;
+          state.userForm.hub_code = state.masterHubs[0].hub_code;
+        }
+      }
     }
 
     function editAppUser(username) {
       const u = state.appUsers.find(x => x.username === username);
       if (!u) return;
-      state.userForm = { username: u.username, password: u.password, role: u.role, hub_code: u.hub_code === 'ALL' ? 'HCK1' : u.hub_code, status: u.status };
+      state.userForm = {
+        username: u.username,
+        password: u.password,
+        role: u.role,
+        hub_code: u.hub_code || (u.role === 'HO' ? 'ALL' : 'HCK1'),
+        status: u.status
+      };
       renderHoView();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const formEl = document.getElementById('ufUser');
+      if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     async function saveAppUser(e) {
@@ -1815,13 +1930,16 @@
       const hubCode = document.getElementById('ufHub').value;
       const status = document.getElementById('ufStatus').value;
       if (!username || !password) return showToast('Username dan password wajib diisi.', 'error');
-      const hubObj = state.masterHubs.find(h => h.hub_code === hubCode) || { hub_code: 'HCK1', hub_name: 'HUB Jakarta (HCK1)' };
+      const effectiveHubCode = hubCode || (role === 'HO' ? 'ALL' : 'HCK1');
+      const hubObj = effectiveHubCode === 'ALL'
+        ? { hub_code: 'ALL', hub_name: 'Head Office' }
+        : (state.masterHubs.find(h => h.hub_code === effectiveHubCode) || { hub_code: effectiveHubCode, hub_name: effectiveHubCode });
       const { error } = await sb.from('app_users').upsert({
         username,
         password,
         role,
-        hub_code: role === 'HO' ? 'ALL' : hubObj.hub_code,
-        hub_name: role === 'HO' ? 'Head Office (All HUB)' : hubObj.hub_name,
+        hub_code: hubObj.hub_code,
+        hub_name: hubObj.hub_name,
         status
       }, { onConflict: 'username' });
       if (error) return showToast('Gagal menyimpan akun: ' + error.message, 'error');
