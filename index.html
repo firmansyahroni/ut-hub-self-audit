@@ -76,7 +76,12 @@
         trending: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
         copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
         chevronUpDown: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
-        arrowLeft: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>'
+        arrowLeft: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+        trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+        plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+        image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+        fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+        userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>'
       };
       return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${map[name] || ''}</svg>`;
     }
@@ -159,10 +164,17 @@
       topIssues: [],
       masterHubs: [],
       emailLogs: [],
+      appUsers: [],
+      allAuditPhotos: [],
+      masterChecklist: [],
       fHub: 'ALL',
       fDim: 'ALL',
       fStatus: 'UNRESOLVED',
-      fSearch: ''
+      fSearch: '',
+      chkSearch: '',
+      chkDim: 'ALL',
+      galHub: 'ALL',
+      userForm: { username: '', password: '', role: 'HUB', hub_code: 'HCK1', status: 'Active' }
     };
     let charts = {};
 
@@ -372,7 +384,7 @@
                 <div class="login-brand-accent"></div>
                 <div>
                   <div class="login-brand-title">Digital Self Audit HUB</div>
-                  <div class="login-brand-sub">Parts Distribution Center &bull; PT United Tractors Tbk</div>
+                  <div class="login-brand-sub">Logistic &amp; Transportation Distribution &bull; PT United Tractors Tbk</div>
                 </div>
               </div>
             </div>
@@ -380,6 +392,7 @@
             <form class="login-card" onsubmit="handleLogin(event)">
               <div class="login-card-head">
                 <img src="./logo-ut.png" alt="United Tractors member of ASTRA" class="login-logo" />
+                <div class="login-status-pill"><span class="dot-live"></span> Portal Audit 9 HUB Nasional</div>
                 <h1 class="login-title">${isAddingAccount ? 'Tambah Akun' : 'Masuk ke Sistem'}</h1>
                 <p class="login-subtitle">Logistic &amp; Transportation Distribution</p>
               </div>
@@ -902,19 +915,23 @@
     /* ==================== HO SELVO-INSPIRED EXECUTIVE DASHBOARD ==================== */
     async function loadHoDashboard() {
       document.getElementById('appRoot').innerHTML = `<div class="container-sm"><div class="card" style="text-align:center;color:#667085;">Memuat Control Tower Head Office...</div></div>`;
-      const [hubRes, chkRes, sumRes, audRes, logRes] = await Promise.all([
+      const [hubRes, chkRes, sumRes, audRes, logRes, usrRes] = await Promise.all([
         sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
-        sb.from('master_checklist').select('*'),
+        sb.from('master_checklist').select('*').order('no', { ascending: true }),
         sb.from('summary_submit').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
         sb.from('audit_data').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
-        sb.from('email_logs').select('*').order('sent_at', { ascending: false }).limit(30)
+        sb.from('email_logs').select('*').order('sent_at', { ascending: false }).limit(50),
+        sb.from('app_users').select('*').order('role', { ascending: true })
       ]);
 
       const masterHubs = hubRes.data || [];
       state.masterHubs = masterHubs;
       state.emailLogs = logRes.error ? [] : (logRes.data || []);
+      state.appUsers = usrRes.error ? [] : (usrRes.data || []);
+      state.masterChecklist = (chkRes.data || []).map(normalizeChecklistRow);
+      state.allAuditPhotos = (audRes.data || []).filter(a => a.evidence_url && String(a.evidence_url).startsWith('http'));
       const descMap = {};
-      (chkRes.data || []).map(normalizeChecklistRow).forEach(c => { descMap[Number(c.no)] = c.description; });
+      state.masterChecklist.forEach(c => { descMap[Number(c.no)] = c.description; });
 
       const sumMap = {};
       (sumRes.data || []).forEach(s => { if (s.status_audit === 'Submitted') sumMap[s.hub_name] = s; });
@@ -1248,6 +1265,266 @@
               </table>
             </div>
           </div>`;
+      } else if (state.hoTab === 'reminders') {
+        const openByHub = {};
+        state.picaList.filter(p => p.pica_status !== 'Fulfilled').forEach(p => {
+          if (!openByHub[p.hub_name]) openByHub[p.hub_name] = [];
+          openByHub[p.hub_name].push(p);
+        });
+        const totalHubWithOpen = Object.keys(openByHub).length;
+
+        contentHtml = `
+          <div class="greeting-block anim-enter">
+            <div>
+              <div class="greeting-date">Tindak Lanjut &amp; Pengingat Proaktif</div>
+              <h1 class="greeting-title">Pengingat Temuan (PICA)</h1>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-light btn-sm" onclick="copyWaAlert()">${ic('copy')} Salin WA Semua HUB</button>
+              <button class="btn btn-red btn-sm" onclick="triggerPicaReminderEmail('')">${ic('send')} Kirim Email Pengingat (${totalHubWithOpen} HUB)</button>
+            </div>
+          </div>
+          <div id="picaReminderStatus" style="margin-bottom:14px;"></div>
+
+          <div class="reminder-grid anim-enter d-1">
+            ${state.masterHubs.map(h => {
+              const list = openByHub[h.hub_name] || [];
+              const overdueCnt = list.filter(x => x.urgency === 'OVERDUE' || x.urgency === 'CRITICAL').length;
+              const emails = parseEmailList(h.pic_email);
+              return `
+                <div class="reminder-card ${list.length > 0 ? 'has-open' : 'is-clean'}">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                      <span style="font-size:14px;font-weight:800;color:#101828;">${h.hub_name}</span>
+                      <span class="badge ${list.length > 0 ? 'b-red' : 'b-green'}">${list.length > 0 ? list.length + ' Open' : 'Clear'}</span>
+                    </div>
+                    <div style="font-size:11.5px;color:#667085;margin-top:4px;">
+                      ${overdueCnt > 0 ? `<span style="color:#b42318;font-weight:700;">${overdueCnt} Kritis/Overdue</span> &bull; ` : ''}
+                      ${emails.length > 0 ? `${emails.length} email PIC terdaftar` : '<span style="color:#b54708;">Belum ada email PIC</span>'}
+                    </div>
+                    ${list.length > 0 ? `
+                      <div style="margin-top:10px;padding:8px 10px;background:#f9fafb;border-radius:8px;font-size:11.5px;color:#344054;">
+                        ${list.slice(0, 2).map(x => `<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">&bull; <b>${x.sub_element}</b>: ${x.remarks || x.description}</div>`).join('')}
+                        ${list.length > 2 ? `<div style="color:#667085;margin-top:2px;">+${list.length - 2} temuan lainnya...</div>` : ''}
+                      </div>` : ''}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn btn-dark btn-sm" style="flex:1;" ${list.length === 0 || emails.length === 0 ? 'disabled' : ''} onclick="triggerPicaReminderEmail('${h.hub_code}')">${ic('mail')} Email Pengingat</button>
+                    <button class="btn btn-light btn-sm" style="flex:1;" ${list.length === 0 ? 'disabled' : ''} onclick="copyWaHub('${h.hub_name}')">${ic('copy')} WA HUB</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+      } else if (state.hoTab === 'gallery') {
+        const photos = state.allAuditPhotos.filter(a => state.galHub === 'ALL' || a.hub_name === state.galHub);
+        contentHtml = `
+          <div class="greeting-block anim-enter">
+            <div>
+              <div class="greeting-date">Dokumentasi Lapangan ${state.kuartal} ${state.tahun}</div>
+              <h1 class="greeting-title">Galeri Bukti Foto (${photos.length})</h1>
+            </div>
+            <select style="width:auto;margin:0;" onchange="state.galHub=this.value;renderHoView();">
+              <option value="ALL">Semua HUB</option>
+              ${state.masterHubs.map(h => `<option value="${h.hub_name}" ${state.galHub===h.hub_name?'selected':''}>${h.hub_name}</option>`).join('')}
+            </select>
+          </div>
+          ${photos.length === 0 ? `<div class="card" style="text-align:center;color:#667085;padding:36px;">Belum ada foto bukti lapangan yang diunggah pada periode ini.</div>` : `
+            <div class="gallery-grid anim-enter d-1">
+              ${photos.map(p => `
+                <div class="gallery-card">
+                  <img src="${p.evidence_url}" alt="Bukti" class="gallery-img" onclick="openLightbox('${p.evidence_url}')" />
+                  <div class="gallery-info">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                      <span style="font-size:11.5px;font-weight:800;color:#101828;">${p.hub_name}</span>
+                      <span class="badge ${p.yes_no==='No'?'b-red':'b-green'}">${p.yes_no || '-'}</span>
+                    </div>
+                    <div style="font-size:11px;color:#667085;"><b>${p.dimension}</b> &bull; ${p.sub_element}</div>
+                    ${p.remarks ? `<div style="font-size:11px;color:#344054;margin-top:4px;">${p.remarks}</div>` : ''}
+                  </div>
+                </div>`).join('')}
+            </div>`}`;
+      } else if (state.hoTab === 'checklist') {
+        const qC = state.chkSearch.trim().toLowerCase();
+        const rows = state.masterChecklist.filter(c => {
+          if (state.chkDim !== 'ALL' && c.dimension !== state.chkDim) return false;
+          if (qC && !`${c.no} ${c.dimension} ${c.element} ${c.sub_element} ${c.description}`.toLowerCase().includes(qC)) return false;
+          return true;
+        });
+        contentHtml = `
+          <div class="greeting-block anim-enter">
+            <div>
+              <div class="greeting-date">Standar Evaluasi Nasional</div>
+              <h1 class="greeting-title">Master Checklist (${state.masterChecklist.length} Item)</h1>
+            </div>
+          </div>
+          <div class="card anim-enter d-1">
+            <div class="grid-2" style="margin-bottom:12px;">
+              <input type="text" placeholder="Cari nomor, elemen, atau deskripsi checkpoint..." value="${state.chkSearch.replace(/"/g,'&quot;')}" oninput="state.chkSearch=this.value;renderHoView();" style="margin:0;" />
+              <select style="margin:0;" onchange="state.chkDim=this.value;renderHoView();">
+                <option value="ALL">Semua Dimensi (5 Dimensi)</option>
+                ${DIMS.map(d => `<option value="${d}" ${state.chkDim===d?'selected':''}>${DIM_LABELS[d] || d} (${Math.round(WEIGHTS[d]*100)}%)</option>`).join('')}
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>No</th><th>Dimensi</th><th>Bobot</th><th>Elemen &amp; Sub</th><th>Deskripsi Checkpoint</th></tr></thead>
+                <tbody>
+                  ${rows.map(c => `
+                    <tr>
+                      <td style="font-weight:700;">#${c.no}</td>
+                      <td style="font-weight:700;white-space:nowrap;">${c.dimension}</td>
+                      <td>${Math.round((Number(c.weight)||WEIGHTS[c.dimension]||0)*100)}%</td>
+                      <td style="white-space:nowrap;"><b>${c.element}</b><br/><span style="color:#667085;font-size:11px;">${c.sub_element}</span></td>
+                      <td>${c.description}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      } else if (state.hoTab === 'accounts') {
+        const uf = state.userForm;
+        contentHtml = `
+          <div class="greeting-block anim-enter">
+            <div>
+              <div class="greeting-date">Manajemen Akses &amp; Distribusi Notifikasi</div>
+              <h1 class="greeting-title">Kelola Akun &amp; Email</h1>
+            </div>
+          </div>
+
+          <div class="card anim-enter d-1">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Daftar Email Penerima Notifikasi per HUB</div>
+                <div class="card-sub">Tambah beberapa alamat email per HUB atau hapus email dengan 1 klik</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>HUB</th><th>Email Penerima Aktif (Klik &times; untuk Hapus)</th><th>Tambah Email Baru</th></tr></thead>
+                <tbody>
+                  ${state.masterHubs.map(h => {
+                    const emails = parseEmailList(h.pic_email);
+                    return `
+                      <tr>
+                        <td style="font-weight:700;white-space:nowrap;">${h.hub_name}<br/><span style="font-size:11px;color:#667085;">${h.hub_code}</span></td>
+                        <td>
+                          <div class="email-chips">
+                            ${emails.length === 0 ? '<span style="font-size:11.5px;color:#98a2b3;">Belum ada email terdaftar</span>' : emails.map(em => `
+                              <span class="email-chip">${em} <button type="button" title="Hapus email" onclick="removeHubEmail('${h.hub_code}', '${em.replace(/'/g,'')}')">&times;</button></span>
+                            `).join('')}
+                          </div>
+                        </td>
+                        <td style="min-width:250px;">
+                          <div class="email-add-row">
+                            <input type="email" id="addEm_${h.hub_code}" placeholder="nama@unitedtractors.com" />
+                            <button type="button" class="btn btn-dark btn-sm" onclick="addHubEmail('${h.hub_code}')">${ic('plus')} Tambah</button>
+                          </div>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form class="card anim-enter d-2" onsubmit="saveAppUser(event)">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Tambah / Edit Akun Login Aplikasi</div>
+                <div class="card-sub">Kelola akun Head Office dan PIC 9 HUB</div>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div>
+                <label>Username</label>
+                <input type="text" id="ufUser" value="${uf.username}" placeholder="contoh: hub_hbpn2" required />
+              </div>
+              <div>
+                <label>Password</label>
+                <input type="text" id="ufPass" value="${uf.password}" placeholder="Password login" required />
+              </div>
+              <div>
+                <label>Role</label>
+                <select id="ufRole" onchange="state.userForm.role=this.value;renderHoView();">
+                  <option value="HUB" ${uf.role==='HUB'?'selected':''}>PIC HUB</option>
+                  <option value="HO" ${uf.role==='HO'?'selected':''}>Head Office (Admin)</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <label>Lokasi HUB</label>
+                <select id="ufHub" ${uf.role==='HO'?'disabled':''}>
+                  ${state.masterHubs.map(h => `<option value="${h.hub_code}" ${uf.hub_code===h.hub_code?'selected':''}>${h.hub_name}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label>Status Akun</label>
+                <select id="ufStatus">
+                  <option value="Active" ${uf.status==='Active'?'selected':''}>Active</option>
+                  <option value="Inactive" ${uf.status==='Inactive'?'selected':''}>Inactive</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="submit" class="btn btn-dark btn-sm">${ic('userPlus')} Simpan Akun</button>
+              <button type="button" class="btn btn-light btn-sm" onclick="state.userForm={username:'',password:'',role:'HUB',hub_code:'HCK1',status:'Active'};renderHoView();">Reset Form</button>
+            </div>
+          </form>
+
+          <div class="card anim-enter d-3">
+            <div class="card-head"><div class="card-title">Daftar Akun Login Terdaftar (${state.appUsers.length})</div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Username</th><th>Password</th><th>Role</th><th>Lokasi HUB</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${state.appUsers.map(u => `
+                    <tr>
+                      <td style="font-weight:700;">${u.username}</td>
+                      <td style="font-family:monospace;">${u.password}</td>
+                      <td><span class="badge ${u.role==='HO'?'b-blue':'b-gray'}">${u.role}</span></td>
+                      <td>${u.hub_name}</td>
+                      <td><span class="badge ${u.status==='Active'?'b-green':'b-red'}">${u.status}</span></td>
+                      <td style="white-space:nowrap;">
+                        <button type="button" class="btn btn-light btn-sm" onclick="editAppUser('${u.username}')">Edit</button>
+                        ${u.username !== currentUser.username ? `<button type="button" class="btn btn-red btn-sm" onclick="deleteAppUser('${u.username}')">${ic('trash')} Hapus</button>` : ''}
+                      </td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+      } else if (state.hoTab === 'reports') {
+        contentHtml = `
+          <div class="greeting-block anim-enter">
+            <div>
+              <div class="greeting-date">Pusat Unduhan &amp; Pelaporan Manajemen</div>
+              <h1 class="greeting-title">Laporan &amp; Export (${state.kuartal} ${state.tahun})</h1>
+            </div>
+          </div>
+          <div class="export-grid anim-enter d-1">
+            <div class="export-card">
+              <div>
+                <div class="card-title">Laporan Lengkap Excel (.xlsx)</div>
+                <div class="card-sub" style="margin-top:6px;">Berisi 2 sheet lengkap: Ringkasan Skor 9 HUB (5 Dimensi) dan Detail Seluruh Temuan PICA beserta link foto bukti.</div>
+              </div>
+              <button class="btn btn-dark btn-full" onclick="exportExcel()">${ic('download')} Unduh Excel (.xlsx)</button>
+            </div>
+            <div class="export-card">
+              <div>
+                <div class="card-title">Ringkasan Peringatan WhatsApp</div>
+                <div class="card-sub" style="margin-top:6px;">Format pesan rapi siap tempel ke grup WhatsApp Operasional Nasional untuk eskalasi temuan Open/Overdue.</div>
+              </div>
+              <button class="btn btn-primary btn-full" onclick="copyWaAlert()">${ic('copy')} Salin Pesan WA</button>
+            </div>
+            <div class="export-card">
+              <div>
+                <div class="card-title">Cetak / Simpan PDF Eksekutif</div>
+                <div class="card-sub" style="margin-top:6px;">Cetak tampilan ringkasan Control Tower langsung ke printer atau simpan sebagai dokumen PDF rapat bulanan.</div>
+              </div>
+              <button class="btn btn-light btn-full" onclick="state.hoTab='overview';renderHoView();setTimeout(()=>window.print(),400);">${ic('fileText')} Cetak / PDF</button>
+            </div>
+          </div>`;
       }
 
       document.getElementById('appRoot').innerHTML = `
@@ -1270,6 +1547,9 @@
                   <span class="sb-item-left">${ic('bell')} Peringatan &amp; PICA</span>
                   ${openCount > 0 ? `<span class="sb-count">${openCount}</span>` : ''}
                 </button>
+                <button class="sb-item ${state.hoTab==='reminders'?'active':''}" onclick="state.hoTab='reminders';renderHoView();">
+                  <span class="sb-item-left">${ic('send')} Pengingat Temuan</span>
+                </button>
               </div>
 
               <div class="sb-group-lbl">Intelligence</div>
@@ -1280,12 +1560,28 @@
                 <button class="sb-item ${state.hoTab==='analytics'?'active':''}" onclick="state.hoTab='analytics';renderHoView();">
                   <span class="sb-item-left">${ic('layers')} Analitik Dimensi</span>
                 </button>
+                <button class="sb-item ${state.hoTab==='gallery'?'active':''}" onclick="state.hoTab='gallery';renderHoView();">
+                  <span class="sb-item-left">${ic('image')} Galeri Bukti Foto</span>
+                </button>
+              </div>
+
+              <div class="sb-group-lbl">Master &amp; Akun</div>
+              <div class="sb-nav">
+                <button class="sb-item ${state.hoTab==='accounts'?'active':''}" onclick="state.hoTab='accounts';renderHoView();">
+                  <span class="sb-item-left">${ic('users')} Kelola Akun &amp; Email</span>
+                </button>
+                <button class="sb-item ${state.hoTab==='checklist'?'active':''}" onclick="state.hoTab='checklist';renderHoView();">
+                  <span class="sb-item-left">${ic('clipboard')} Master Checklist</span>
+                </button>
               </div>
 
               <div class="sb-group-lbl">Automation</div>
               <div class="sb-nav">
                 <button class="sb-item ${state.hoTab==='email'?'active':''}" onclick="state.hoTab='email';renderHoView();">
-                  <span class="sb-item-left">${ic('mail')} Notifikasi Email</span>
+                  <span class="sb-item-left">${ic('mail')} Notifikasi Kuartalan</span>
+                </button>
+                <button class="sb-item ${state.hoTab==='reports'?'active':''}" onclick="state.hoTab='reports';renderHoView();">
+                  <span class="sb-item-left">${ic('fileText')} Laporan &amp; Export</span>
                 </button>
               </div>
             </div>
@@ -1466,6 +1762,110 @@
         if (!res.ok) throw new Error(data.error || 'Gagal mengirim.');
         if (box) box.innerHTML = `<span class="badge b-green">Terkirim: ${data.sent} • Gagal: ${data.failed}</span>`;
         showToast(`Notifikasi diproses (Terkirim: ${data.sent})`, 'success');
+        loadHoDashboard();
+      } catch (err) {
+        if (box) box.innerHTML = `<div class="alert-box">${err.message}</div>`;
+        showToast(err.message, 'error');
+      }
+    }
+
+
+    function parseEmailList(raw) {
+      return String(raw || '').split(/[,;\n]+/).map(s => s.trim()).filter(s => s.includes('@') && s.includes('.'));
+    }
+
+    async function addHubEmail(hubCode) {
+      const inp = document.getElementById(`addEm_${hubCode}`);
+      const newEm = (inp?.value || '').trim().toLowerCase();
+      if (!newEm || !newEm.includes('@') || !newEm.includes('.')) {
+        return showToast('Format alamat email tidak valid.', 'error');
+      }
+      const hub = state.masterHubs.find(h => h.hub_code === hubCode);
+      const list = parseEmailList(hub?.pic_email);
+      if (list.includes(newEm)) return showToast('Email tersebut sudah terdaftar.', 'info');
+      list.push(newEm);
+      const { error } = await sb.from('master_hub').update({ pic_email: list.join(', ') }).eq('hub_code', hubCode);
+      if (error) return showToast('Gagal menambah email: ' + error.message, 'error');
+      showToast(`Email ${newEm} ditambahkan ke ${hubCode}`, 'success');
+      loadHoDashboard();
+    }
+
+    async function removeHubEmail(hubCode, emailToRemove) {
+      if (!confirm(`Hapus email ${emailToRemove} dari daftar penerima ${hubCode}?`)) return;
+      const hub = state.masterHubs.find(h => h.hub_code === hubCode);
+      const list = parseEmailList(hub?.pic_email).filter(e => e.toLowerCase() !== emailToRemove.toLowerCase());
+      const { error } = await sb.from('master_hub').update({ pic_email: list.join(', ') }).eq('hub_code', hubCode);
+      if (error) return showToast('Gagal menghapus email: ' + error.message, 'error');
+      showToast(`Email ${emailToRemove} dihapus`, 'success');
+      loadHoDashboard();
+    }
+
+    function editAppUser(username) {
+      const u = state.appUsers.find(x => x.username === username);
+      if (!u) return;
+      state.userForm = { username: u.username, password: u.password, role: u.role, hub_code: u.hub_code === 'ALL' ? 'HCK1' : u.hub_code, status: u.status };
+      renderHoView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function saveAppUser(e) {
+      e.preventDefault();
+      const username = document.getElementById('ufUser').value.trim();
+      const password = document.getElementById('ufPass').value.trim();
+      const role = document.getElementById('ufRole').value;
+      const hubCode = document.getElementById('ufHub').value;
+      const status = document.getElementById('ufStatus').value;
+      if (!username || !password) return showToast('Username dan password wajib diisi.', 'error');
+      const hubObj = state.masterHubs.find(h => h.hub_code === hubCode) || { hub_code: 'HCK1', hub_name: 'HUB Jakarta (HCK1)' };
+      const { error } = await sb.from('app_users').upsert({
+        username,
+        password,
+        role,
+        hub_code: role === 'HO' ? 'ALL' : hubObj.hub_code,
+        hub_name: role === 'HO' ? 'Head Office (All HUB)' : hubObj.hub_name,
+        status
+      }, { onConflict: 'username' });
+      if (error) return showToast('Gagal menyimpan akun: ' + error.message, 'error');
+      state.userForm = { username: '', password: '', role: 'HUB', hub_code: 'HCK1', status: 'Active' };
+      showToast(`Akun ${username} berhasil disimpan`, 'success');
+      loadHoDashboard();
+    }
+
+    async function deleteAppUser(username) {
+      if (!confirm(`Hapus permanen akun "${username}"?`)) return;
+      const { error } = await sb.from('app_users').delete().eq('username', username);
+      if (error) return showToast('Gagal menghapus akun: ' + error.message, 'error');
+      showToast(`Akun ${username} berhasil dihapus`, 'success');
+      loadHoDashboard();
+    }
+
+    function copyWaHub(hubName) {
+      const open = state.picaList.filter(p => p.hub_name === hubName && p.pica_status !== 'Fulfilled');
+      if (!open.length) return showToast(`Tidak ada temuan Open di ${hubName}`, 'success');
+      let msg = `*PENGINGAT TINDAK LANJUT PICA - ${hubName} (${state.tahun} ${state.kuartal})*\nTotal temuan belum terpenuhi: ${open.length} item\n\n`;
+      open.forEach((p, i) => {
+        msg += `${i+1}. [${p.urgency}] ${p.dimension} (${p.sub_element}): ${p.remarks || p.description}${p.target_date ? ' | Target: ' + p.target_date : ''}\n`;
+      });
+      navigator.clipboard.writeText(msg);
+      showToast(`Pesan pengingat WA untuk ${hubName} disalin!`, 'success');
+    }
+
+    async function triggerPicaReminderEmail(singleHubCode = '') {
+      if (window.location.protocol === 'file:') return showToast('Pengiriman email berjalan lewat server Vercel.', 'error');
+      const ok = confirm(singleHubCode ? `Kirim email pengingat temuan PICA ke ${singleHubCode}?` : `Kirim email pengingat temuan PICA ke seluruh HUB yang memiliki temuan Open?`);
+      if (!ok) return;
+      const box = document.getElementById('picaReminderStatus');
+      if (box) box.innerHTML = '<span class="badge b-amber">Mengirim email pengingat temuan...</span>';
+      try {
+        const res = await fetch('/api/notify-quarterly', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tahun: state.tahun, kuartal: state.kuartal, mode: 'pica_reminder', hub_code: singleHubCode, appUrl: window.location.origin })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal mengirim pengingat.');
+        if (box) box.innerHTML = `<span class="badge b-green">Pengingat Temuan Terkirim: ${data.sent} &bull; Gagal: ${data.failed}</span>`;
+        showToast(`Email pengingat diproses (Terkirim: ${data.sent})`, 'success');
         loadHoDashboard();
       } catch (err) {
         if (box) box.innerHTML = `<div class="alert-box">${err.message}</div>`;

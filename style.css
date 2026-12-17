@@ -1495,3 +1495,191 @@ tbody tr:last-child td { border-bottom: none; }
   .hub-mobile-shell { background: var(--bg); }
   .hub-mobile-frame { box-shadow: none; }
 }
+
+
+/* ========== V11 REFINED AESTHETIC HOME/LOGIN & NEW HO MENUS ========== */
+.login-brand-line {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 16px;
+  padding: 14px 20px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+}
+
+.login-brand-accent {
+  width: 4px;
+  height: 36px;
+  background: linear-gradient(180deg, var(--ut-yellow) 0%, #f59e0b 100%);
+}
+
+.login-brand-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.login-brand-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.85);
+  margin-top: 2px;
+}
+
+.login-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 24px;
+  padding: 36px 32px 26px;
+  box-shadow: 0 28px 68px rgba(15, 23, 42, 0.30);
+}
+
+.login-card::before {
+  height: 4px;
+  background: linear-gradient(90deg, var(--ut-yellow) 0%, #eab308 55%, var(--ut-blue) 100%);
+}
+
+.login-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--green);
+  background: var(--green-soft);
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 14px;
+}
+
+/* Email Chips */
+.email-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.email-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--blue-soft);
+  color: var(--ut-blue);
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.email-chip button {
+  background: none;
+  border: none;
+  color: var(--red);
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.email-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.email-add-row input {
+  margin: 0;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+/* Reminder Cards */
+.reminder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+}
+
+.reminder-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+}
+
+.reminder-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.reminder-card.has-open {
+  border-top: 3px solid var(--red);
+}
+
+.reminder-card.is-clean {
+  border-top: 3px solid var(--green-bar);
+}
+
+/* Evidence Photo Gallery */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.gallery-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.18s var(--ease-spring), box-shadow 0.18s ease;
+}
+
+.gallery-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.gallery-img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  display: block;
+  cursor: pointer;
+  background: var(--bg);
+}
+
+.gallery-info {
+  padding: 12px;
+}
+
+/* Export Center Grid */
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.export-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: var(--shadow-xs);
+}
