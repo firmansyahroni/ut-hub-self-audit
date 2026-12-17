@@ -1683,3 +1683,18 @@ tbody tr:last-child td { border-bottom: none; }
   gap: 14px;
   box-shadow: var(--shadow-xs);
 }
+
+
+/* ========== V12 CENTERED VERTICAL LOGO ON HOME/LOGIN ========== */
+.login-card-head-center {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.login-logo-vertical {
+  height: 76px;
+  width: auto;
+  display: block;
+  margin: 0 auto 18px;
+  object-fit: contain;
+}
