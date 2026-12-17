@@ -95,6 +95,14 @@
       } catch { return ''; }
     }
 
+    function getCurrentPeriod() {
+      const now = new Date();
+      const tahun = now.getFullYear();
+      const m = now.getMonth() + 1;
+      const kuartal = m <= 3 ? 'Q1' : m <= 6 ? 'Q2' : m <= 9 ? 'Q3' : 'Q4';
+      return { tahun, kuartal };
+    }
+
     /* Smooth Number Count-Up Motion */
     function runCountUpAnimations() {
       document.querySelectorAll('[data-countup]').forEach(el => {
@@ -135,9 +143,10 @@
     let sb = null;
     let isLocalMode = window.location.protocol === 'file:';
     let currentUser = null;
+    const CURRENT_PERIOD = getCurrentPeriod();
     let state = {
-      tahun: 2026,
-      kuartal: 'Q4',
+      tahun: CURRENT_PERIOD.tahun,
+      kuartal: CURRENT_PERIOD.kuartal,
       checklist: [],
       answers: {},
       isSubmitted: false,
@@ -534,8 +543,7 @@
           `).join('')}
         </div>
         <select class="year-select-pill" onchange="state.tahun=Number(this.value);${onChangeFn}();">
-          <option value="2026" ${state.tahun===2026?'selected':''}>2026</option>
-          <option value="2027" ${state.tahun===2027?'selected':''}>2027</option>
+          ${[2025, 2026, 2027, 2028].map(y => `<option value="${y}" ${state.tahun===y?'selected':''}>${y}</option>`).join('')}
         </select>`;
     }
 
@@ -556,8 +564,19 @@
     }
 
     async function loadHubSession() {
+      // Kunci otomatis ke Tahun & Kuartal yang sedang berjalan khusus untuk akun HUB
+      const cur = getCurrentPeriod();
+      state.tahun = cur.tahun;
+      state.kuartal = cur.kuartal;
       state.activeDim = null;
-      document.getElementById('appRoot').innerHTML = `<div class="container-sm"><div class="card" style="text-align:center;color:#667085;">Memuat data Self Audit...</div></div>`;
+
+      document.getElementById('appRoot').innerHTML = `
+        <div class="hub-mobile-shell">
+          <div class="hub-mobile-frame">
+            <div style="padding:48px 20px;text-align:center;color:#667085;font-size:13px;">Memuat 93 checkpoint Self Audit (${state.kuartal} ${state.tahun})...</div>
+          </div>
+        </div>`;
+
       const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
       const [chkRes, audRes, sumRes] = await Promise.all([
         sb.from('master_checklist').select('*').order('no', { ascending: true }),
@@ -578,26 +597,7 @@
       const openAlerts = Object.values(state.answers).filter(a => a.yes_no === 'No' && a.pica_status !== 'Fulfilled').length;
       const estScore = computeLiveEstimatedScore();
       const allComplete = totalItems > 0 && filledTotal === totalItems;
-
-      const sidebarNav = `
-        <div class="sb-group-lbl">Workspace</div>
-        <div class="sb-nav">
-          <button class="sb-item ${!state.activeDim?'active':''}" onclick="state.activeDim=null;renderHubWorkspace();">
-            <span class="sb-item-left">${ic('dashboard')} Ringkasan Audit</span>
-          </button>
-        </div>
-        <div class="sb-group-lbl">5 Dimensi Audit</div>
-        <div class="sb-nav">
-          ${DIMS.map(d => {
-            const items = state.checklist.filter(c => c.dimension === d);
-            const filled = items.filter(i => state.answers[i.no]?.yes_no).length;
-            return `
-              <button class="sb-item ${state.activeDim===d?'active':''}" onclick="openDimension('${d}')">
-                <span class="sb-item-left">${ic(DIM_ICONS[d]||'layers')} ${d === 'Continuous Improvements' ? 'Cont. Improvement' : d}</span>
-                <span style="font-size:11px;opacity:0.75;">${filled}/${items.length}</span>
-              </button>`;
-          }).join('')}
-        </div>`;
+      const hubCode = (currentUser.hub_code || 'HUB').slice(0, 4);
 
       let mainBody = '';
       if (!state.activeDim) {
@@ -614,7 +614,7 @@
                   <div class="dim-icon">${ic(DIM_ICONS[d] || 'layers')}</div>
                   <div>
                     <div class="dim-title">${DIM_LABELS[d] || d}</div>
-                    <div class="dim-meta">Bobot ${Math.round(WEIGHTS[d]*100)}% &bull; ${filled}/${items.length} selesai${findings > 0 ? ` &bull; <span style="color:#b42318;font-weight:700;">${findings} temuan</span>` : ''}</div>
+                    <div class="dim-meta">Bobot ${Math.round(WEIGHTS[d]*100)}% &bull; ${filled}/${items.length} item${findings > 0 ? ` &bull; <span style="color:#b42318;font-weight:700;">${findings} temuan</span>` : ''}</div>
                   </div>
                 </div>
                 <span class="badge ${done ? 'b-green' : filled > 0 ? 'b-amber' : 'b-gray'}">${done ? 'Lengkap' : pct + '%'}</span>
@@ -624,54 +624,54 @@
         }).join('');
 
         mainBody = `
-          <div class="greeting-block anim-enter">
-            <div>
-              <div class="greeting-date">${getFormattedDate()}</div>
-              <h1 class="greeting-title">${getGreeting()}, ${currentUser.hub_name}</h1>
-            </div>
-            <span class="badge ${state.isSubmitted ? 'b-green' : 'b-gray'}">${state.isSubmitted ? 'Submitted Final' : 'Draft Aktif'}</span>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-card is-mint anim-enter d-1">
-              <div class="kpi-label">Estimasi Skor ${ic('trophy')}</div>
-              <div class="kpi-val" data-countup="${estScore}" data-decimals="1" data-suffix="%">0%</div>
-              <div class="kpi-sub"><span class="dot-live"></span> Target standar &ge; 80%</div>
-            </div>
-            <div class="kpi-card anim-enter d-2">
-              <div class="kpi-label">Kelengkapan Audit</div>
-              <div class="kpi-val" data-countup="${overallPct}" data-suffix="%">0%</div>
-              <div class="kpi-sub">${filledTotal} dari ${totalItems} checkpoint</div>
-            </div>
-            <div class="kpi-card anim-enter d-3">
-              <div class="kpi-label">Temuan Open (PICA)</div>
-              <div class="kpi-val" style="color:${openAlerts>0?'#b42318':'#067647'};" data-countup="${openAlerts}">0</div>
-              <div class="kpi-sub">Memerlukan tindak lanjut</div>
-            </div>
-            <div class="kpi-card anim-enter d-4">
-              <div class="kpi-label">Periode Aktif</div>
-              <div class="kpi-val">${state.kuartal}</div>
-              <div class="kpi-sub">Tahun Audit ${state.tahun}</div>
-            </div>
-          </div>
-
-          <div class="card anim-enter d-2" style="margin-bottom:18px;">
-            <div class="card-head" style="margin-bottom:10px;">
+          <div class="mob-hero anim-enter">
+            <div class="mob-hero-top">
               <div>
-                <div class="card-title">Progres Pengisian Checkpoint</div>
-                <div class="card-sub">Lengkapi seluruh 93 checkpoint untuk mengirim laporan final ke Head Office</div>
+                <div style="font-size:11px;color:#667085;font-weight:600;">${getGreeting()}</div>
+                <div style="font-size:18px;font-weight:800;color:#101828;letter-spacing:-0.3px;margin-top:2px;">${currentUser.hub_name}</div>
               </div>
-              <div class="big-pct">${overallPct}%</div>
+              <span class="badge ${state.isSubmitted ? 'b-green' : 'b-gray'}">${state.isSubmitted ? 'Submitted' : 'Draft'}</span>
             </div>
-            <div class="progress-bg" style="height:10px;margin-top:0;"><div class="progress-fill ${overallPct===100?'done':''}" style="width:${overallPct}%"></div></div>
+            <div class="mob-period-lock">
+              <span class="dot-live"></span> Periode Berjalan: ${state.kuartal} ${state.tahun}
+            </div>
+            <div style="margin-top:14px;">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;margin-bottom:6px;">
+                <span style="color:#475467;">Kelengkapan Audit</span>
+                <span style="color:#101828;">${filledTotal} / ${totalItems} (${overallPct}%)</span>
+              </div>
+              <div class="progress-bg" style="height:8px;margin-top:0;"><div class="progress-fill ${overallPct===100?'done':''}" style="width:${overallPct}%"></div></div>
+            </div>
+          </div>
+
+          <div class="mob-kpi-grid">
+            <div class="mob-kpi-card is-mint anim-enter d-1">
+              <div class="mob-kpi-lbl">Estimasi Skor</div>
+              <div class="mob-kpi-val" data-countup="${estScore}" data-decimals="1" data-suffix="%">0%</div>
+              <div class="mob-kpi-sub">Target &ge; 80%</div>
+            </div>
+            <div class="mob-kpi-card anim-enter d-2">
+              <div class="mob-kpi-lbl">Temuan Open (PICA)</div>
+              <div class="mob-kpi-val" style="color:${openAlerts>0?'#b42318':'#067647'};" data-countup="${openAlerts}">0</div>
+              <div class="mob-kpi-sub">Item berstatus No</div>
+            </div>
+          </div>
+
+          ${state.isSubmitted ? `
+            <div class="card" style="background:#ecfdf3;border-color:#bbf7d0;padding:12px 14px;font-size:12px;color:#067647;font-weight:600;margin-bottom:12px;">
+              Audit ${state.kuartal} ${state.tahun} sudah dikirim (Submit Final) ke Head Office.
+            </div>` : ''}
+
+          <div style="font-size:11px;font-weight:700;color:#667085;text-transform:uppercase;letter-spacing:0.6px;margin:12px 2px 8px;">
+            5 Dimensi Penilaian
           </div>
 
           ${dimCards}
 
           ${!state.isSubmitted ? `
-            <div style="margin-top:18px;" class="anim-enter d-5">
+            <div style="margin-top:14px;" class="anim-enter d-5">
               <button class="btn ${allComplete ? 'btn-green' : 'btn-light'} btn-full" ${allComplete ? '' : 'disabled'} onclick="submitFinalAudit()">
-                ${ic('send')} ${allComplete ? 'Kirim Laporan Final ke Head Office' : `Lengkapi ${totalItems - filledTotal} Checkpoint Lagi untuk Submit Final`}
+                ${ic('send')} ${allComplete ? 'Submit Final ke Head Office' : `Lengkapi ${totalItems - filledTotal} Item Lagi`}
               </button>
             </div>` : ''}`;
       } else {
@@ -687,25 +687,20 @@
         });
 
         mainBody = `
-          <div class="greeting-block anim-enter" style="margin-bottom:16px;">
-            <div>
-              <button class="btn btn-light btn-sm" style="margin-bottom:10px;" onclick="state.activeDim=null;renderHubWorkspace();">${ic('arrowLeft')} Kembali</button>
-              <h1 class="greeting-title" style="font-size:22px;">${DIM_LABELS[state.activeDim] || state.activeDim}</h1>
+          <div class="mob-hero anim-enter" style="padding:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <button class="btn btn-light btn-sm" onclick="state.activeDim=null;renderHubWorkspace();">${ic('arrowLeft')} Dimensi</button>
+              <span class="badge ${pctDim===100?'b-green':'b-gray'}">${filledDim}/${allDimItems.length} (${pctDim}%)</span>
             </div>
-            <span class="badge ${pctDim===100?'b-green':'b-gray'}">${filledDim}/${allDimItems.length} (${pctDim}%)</span>
-          </div>
-
-          <div class="card anim-enter d-1" style="padding:14px 16px;">
-            <div class="grid-2" style="align-items:center;">
-              <div class="input-wrap" style="margin-bottom:0;">
-                <span class="input-icon">${ic('search')}</span>
-                <input type="text" placeholder="Cari checkpoint..." value="${state.searchQuery.replace(/"/g,'&quot;')}" oninput="state.searchQuery=this.value;renderHubWorkspace();" />
-              </div>
-              <div class="grid-3">
-                ${[['all','Semua'],['empty','Belum Diisi'],['no','Temuan']].map(([k,l]) => `
-                  <button class="btn btn-sm ${state.filterMode===k?'btn-dark':'btn-light'}" onclick="state.filterMode='${k}';renderHubWorkspace();">${l}</button>
-                `).join('')}
-              </div>
+            <div style="font-size:16px;font-weight:800;color:#101828;">${DIM_LABELS[state.activeDim] || state.activeDim}</div>
+            <div class="input-wrap" style="margin:10px 0 0;">
+              <span class="input-icon">${ic('search')}</span>
+              <input type="text" placeholder="Cari checkpoint..." value="${state.searchQuery.replace(/"/g,'&quot;')}" oninput="state.searchQuery=this.value;renderHubWorkspace();" />
+            </div>
+            <div class="mob-filter-row">
+              ${[['all','Semua'],['empty','Kosong'],['no','Temuan']].map(([k,l]) => `
+                <button class="btn btn-sm ${state.filterMode===k?'btn-dark':'btn-light'}" onclick="state.filterMode='${k}';renderHubWorkspace();">${l}</button>
+              `).join('')}
             </div>
           </div>
 
@@ -713,76 +708,63 @@
             const a = state.answers[item.no] || {};
             const isNo = a.yes_no === 'No', isYes = a.yes_no === 'Yes', isNa = a.yes_no === 'N/A';
             return `
-              <div class="chk-card ${isNo ? 'is-finding' : isYes ? 'is-ok' : isNa ? 'is-na' : ''}">
+              <div class="chk-card ${isNo ? 'is-finding' : isYes ? 'is-ok' : isNa ? 'is-na' : ''}" style="padding:15px;">
                 <div class="chk-header">
                   <span class="chk-code">${item.element} &bull; ${item.sub_element}</span>
                   <span class="chk-num">#${item.no}</span>
                 </div>
-                <div class="chk-desc">${item.description}</div>
-                <div class="grid-3" style="margin-bottom:12px;">
-                  <button type="button" class="choice-btn ${isYes?'sel-yes':''}" onclick="setAns(${item.no},'yes_no','Yes')">${ic('check')} Sesuai</button>
-                  <button type="button" class="choice-btn ${isNo?'sel-no':''}" onclick="setAns(${item.no},'yes_no','No')">${ic('alert')} Temuan</button>
+                <div class="chk-desc" style="font-size:13.5px;">${item.description}</div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px;">
+                  <button type="button" class="choice-btn ${isYes?'sel-yes':''}" onclick="setAns(${item.no},'yes_no','Yes')">${ic('check')} Yes</button>
+                  <button type="button" class="choice-btn ${isNo?'sel-no':''}" onclick="setAns(${item.no},'yes_no','No')">${ic('alert')} No</button>
                   <button type="button" class="choice-btn ${isNa?'sel-na':''}" onclick="setAns(${item.no},'yes_no','N/A')">N/A</button>
                 </div>
-                <div class="grid-2">
-                  <div>
-                    <label>Kondisi</label>
-                    <select onchange="setAns(${item.no},'kondisi',this.value)">
-                      <option value="">Pilih kondisi</option>
-                      <option value="Good" ${a.kondisi==='Good'?'selected':''}>Baik (Good)</option>
-                      <option value="Need Repair" ${a.kondisi==='Need Repair'?'selected':''}>Perlu Perbaikan</option>
-                      <option value="Poor" ${a.kondisi==='Poor'?'selected':''}>Rusak / Kritis</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label>Catatan</label>
-                    <input type="text" placeholder="Keterangan temuan / perbaikan..." value="${(a.remarks||'').replace(/"/g,'&quot;')}" onchange="setAns(${item.no},'remarks',this.value)" />
-                  </div>
-                </div>
+                <label>Kondisi Aktual</label>
+                <select onchange="setAns(${item.no},'kondisi',this.value)">
+                  <option value="">Pilih kondisi</option>
+                  <option value="Good" ${a.kondisi==='Good'?'selected':''}>Baik (Good)</option>
+                  <option value="Need Repair" ${a.kondisi==='Need Repair'?'selected':''}>Perlu Perbaikan</option>
+                  <option value="Poor" ${a.kondisi==='Poor'?'selected':''}>Rusak / Kritis</option>
+                </select>
+                <label>Catatan Perbaikan</label>
+                <input type="text" placeholder="Tulis catatan temuan..." value="${(a.remarks||'').replace(/"/g,'&quot;')}" onchange="setAns(${item.no},'remarks',this.value)" />
                 <div class="photo-row">
-                  <div style="display:flex;align-items:center;gap:10px;">
-                    ${a.evidence_url ? `<img src="${a.evidence_url}" alt="Bukti" class="photo-thumb" onclick="openLightbox('${a.evidence_url}')" />` : `<div class="dim-icon" style="width:36px;height:36px;">${ic('camera')}</div>`}
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    ${a.evidence_url ? `<img src="${a.evidence_url}" alt="Bukti" class="photo-thumb" onclick="openLightbox('${a.evidence_url}')" />` : `<div class="dim-icon" style="width:34px;height:34px;">${ic('camera')}</div>`}
                     <div>
-                      <div style="font-size:12px;font-weight:700;">Foto Bukti Lapangan</div>
-                      <div style="font-size:11px;color:#667085;">${a.evidence_url ? 'Terunggah • klik untuk perbesar' : 'Belum ada foto'}</div>
+                      <div style="font-size:11.5px;font-weight:700;">Foto Bukti</div>
+                      <div style="font-size:10.5px;color:#667085;">${a.evidence_url ? 'Terunggah' : 'Belum ada foto'}</div>
                     </div>
                   </div>
                   <label class="btn btn-dark btn-sm" style="margin:0;cursor:pointer;">
-                    ${ic('camera')} <span id="upLbl_${item.no}">${a.evidence_url ? 'Ganti' : 'Unggah'}</span>
+                    ${ic('camera')} <span id="upLbl_${item.no}">${a.evidence_url ? 'Ganti' : 'Foto'}</span>
                     <input type="file" accept="image/*" capture="environment" class="hidden" onchange="uploadPhoto(event, ${item.no})" />
                   </label>
                 </div>
               </div>`;
-          }).join('') || '<div class="card" style="text-align:center;color:#667085;">Tidak ada checkpoint yang cocok.</div>'}
+          }).join('') || '<div class="card" style="text-align:center;color:#667085;font-size:12.5px;">Tidak ada item pada filter ini.</div>'}
 
-          <div class="sticky-bar">
-            <div class="sticky-inner">
-              <button class="btn btn-light" onclick="state.activeDim=null;renderHubWorkspace();">Batal</button>
-              <button class="btn btn-dark" id="btnSaveDraft" onclick="saveDimensionDraft()">${ic('save')} Simpan Draft Dimensi</button>
-            </div>
+          <div class="mob-sticky-bar">
+            <button class="btn btn-light" style="width:34%;" onclick="state.activeDim=null;renderHubWorkspace();">Kembali</button>
+            <button class="btn btn-dark" style="width:66%;" id="btnSaveDraft" onclick="saveDimensionDraft()">${ic('save')} Simpan Draft</button>
           </div>`;
       }
 
       document.getElementById('appRoot').innerHTML = `
-        <div class="app-shell">
-          <aside class="sidebar">
-            <div>
-              <div class="sb-brand"><img src="./logo-ut.png" alt="United Tractors" class="sb-logo" /></div>
-              ${sidebarNav}
-            </div>
-            ${buildSidebarProfileHtml()}
-          </aside>
-          <div class="main-workspace">
-            <header class="ws-topbar">
-              <div class="ws-tabs">
-                <button class="ws-tab ${!state.activeDim?'active':''}" onclick="state.activeDim=null;renderHubWorkspace();">Overview HUB</button>
-                ${state.activeDim ? `<button class="ws-tab active">${state.activeDim}</button>` : ''}
-              </div>
-              <div class="ws-actions">
-                ${buildPeriodControlsHtml('loadHubSession')}
+        <div class="hub-mobile-shell">
+          <div class="hub-mobile-frame">
+            <header class="mob-topbar">
+              <img src="./logo-ut.png" alt="United Tractors" class="mob-logo" />
+              <div class="mob-acct-wrap">
+                <button type="button" class="mob-acct-btn" onclick="toggleAccountMenu(event)">
+                  <div class="mob-avatar">${hubCode}</div>
+                  <span class="mob-acct-lbl">${currentUser.hub_name.replace('HUB ', '')}</span>
+                  ${ic('chevronUpDown')}
+                </button>
+                <div id="acctMenu" class="mob-acct-menu hidden"></div>
               </div>
             </header>
-            <main class="ws-content">${mainBody}</main>
+            <main class="mob-body">${mainBody}</main>
           </div>
         </div>`;
 

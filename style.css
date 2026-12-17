@@ -1295,3 +1295,203 @@ tbody tr:last-child td { border-bottom: none; }
   .grid-3 { grid-template-columns: 1fr; }
   .greeting-title { font-size: 22px; }
 }
+
+
+/* ========== DEDICATED MOBILE-APP INTERFACE (KHUSUS AKUN HUB) ========== */
+.hub-mobile-shell {
+  min-height: 100vh;
+  background: #e5e7eb;
+  display: flex;
+  justify-content: center;
+}
+
+.hub-mobile-frame {
+  width: 100%;
+  max-width: 460px;
+  min-height: 100vh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-shadow: 0 0 36px rgba(15, 23, 42, 0.10);
+}
+
+.mob-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mob-logo {
+  height: 22px;
+  width: auto;
+  display: block;
+}
+
+.mob-acct-wrap {
+  position: relative;
+}
+
+.mob-acct-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px 4px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mob-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #e6f4ea;
+  color: var(--green);
+  font-size: 9.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mob-acct-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mob-acct-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 256px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  padding: 10px;
+  z-index: 80;
+  animation: fadeSlideUp 0.16s var(--ease-spring);
+}
+
+.mob-body {
+  flex: 1;
+  padding: 14px 14px 92px;
+}
+
+.mob-hero {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-xs);
+}
+
+.mob-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mob-period-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--surface-mint);
+  color: var(--green);
+  border: 1px solid #bbf7d0;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-top: 10px;
+}
+
+.mob-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mob-kpi-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 13px 14px;
+  box-shadow: var(--shadow-xs);
+}
+
+.mob-kpi-card.is-mint {
+  background: linear-gradient(145deg, #f0fdf4 0%, #e7f8ee 100%);
+  border-color: #d1fadf;
+}
+
+.mob-kpi-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mob-kpi-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+  margin-top: 4px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.mob-kpi-card.is-mint .mob-kpi-val { color: #05603a; }
+
+.mob-kpi-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.mob-sticky-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 460px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+}
+
+.mob-filter-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+@media (max-width: 480px) {
+  .hub-mobile-shell { background: var(--bg); }
+  .hub-mobile-frame { box-shadow: none; }
+}
