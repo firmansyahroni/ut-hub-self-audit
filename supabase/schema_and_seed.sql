@@ -210,3 +210,22 @@ GRANT ALL PRIVILEGES ON TABLE
   audit_data,
   summary_submit
 TO anon, authenticated;
+
+-- Tambahan v5: Kolom Email PIC HUB & Tabel Log Pengiriman Notifikasi Kuartalan
+ALTER TABLE master_hub ADD COLUMN IF NOT EXISTS pic_email TEXT DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id BIGSERIAL PRIMARY KEY,
+  tahun INT NOT NULL,
+  kuartal TEXT NOT NULL,
+  hub_code TEXT NOT NULL,
+  hub_name TEXT NOT NULL,
+  recipient_email TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error_message TEXT DEFAULT '',
+  sent_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE email_logs DISABLE ROW LEVEL SECURITY;
+GRANT ALL PRIVILEGES ON TABLE email_logs TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;

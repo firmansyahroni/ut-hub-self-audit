@@ -6,14 +6,14 @@
   <title>PT UNITED TRACTORS Tbk | Digital Self Audit HUB</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
+  <header id="mainTopbar" class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <img src="./logo-ut.png" alt="United Tractors member of ASTRA" class="brand-logo" />
@@ -24,20 +24,29 @@
         </div>
       </div>
       <div id="userControls" class="user-controls hidden">
-        <div class="user-pill">
-          <div id="userBadge" class="user-name"></div>
-          <div id="userRole" class="user-role"></div>
+        <div class="acct-wrap">
+          <button type="button" class="acct-trigger" onclick="toggleAccountMenu(event)">
+            <div id="userAvatar" class="acct-avatar">UT</div>
+            <div class="user-pill">
+              <div id="userBadge" class="user-name"></div>
+              <div id="userRole" class="user-role"></div>
+            </div>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="acctMenu" class="acct-menu hidden"></div>
         </div>
-        <button class="btn btn-light" onclick="logout()">Keluar</button>
       </div>
     </div>
   </header>
 
   <main id="appRoot">
     <div class="container-sm">
-      <div class="card" style="text-align:center;color:#64748b;font-size:13px;">Memuat sistem Self Audit HUB...</div>
+      <div class="card" style="text-align:center;color:#64748b;font-size:13px;">Memuat sistem Digital Self Audit HUB...</div>
     </div>
   </main>
+
+  <div id="lightboxModal" class="modal-backdrop hidden" onclick="this.classList.add('hidden')"></div>
+  <div id="toastContainer" class="toast-container"></div>
 
   <script>
     // =========================================================================
@@ -46,7 +55,8 @@
     const SUPABASE_URL = 'https://keicitiwinuvxjfjkqxr.supabase.co';
     const SUPABASE_ANON_KEY = 'TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI';
 
-    const SESSION_KEY = 'ut_self_audit_session_v4';
+    const TAB_SESSION_KEY = 'ut_self_audit_tab_session_v5';
+    const VAULT_KEY = 'ut_self_audit_accounts_vault_v5';
     const LOCAL_CFG_KEY = 'ut_self_audit_local_cfg_v4';
     const DIMS = ['Tools', 'Infrastructur', 'Operation', 'People', 'Continuous Improvements'];
     const DIM_LABELS = {
@@ -56,7 +66,63 @@
       People: 'People & Kompetensi Tim',
       'Continuous Improvements': 'Continuous Improvement & KPI'
     };
+    const DIM_ICONS = {
+      Tools: 'wrench',
+      Infrastructur: 'building',
+      Operation: 'clipboard',
+      People: 'users',
+      'Continuous Improvements': 'trending'
+    };
     const WEIGHTS = { Tools: 0.20, Infrastructur: 0.20, Operation: 0.25, People: 0.20, 'Continuous Improvements': 0.15 };
+
+    /* ========== CRISP ENTERPRISE SVG ICONS ========== */
+    function ic(name, cls = 'icon') {
+      const map = {
+        dashboard: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+        bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+        layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+        mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+        check: '<polyline points="20 6 9 17 4 12"/>',
+        checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+        alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+        download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+        camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+        save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+        send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+        user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+        lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+        eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+        search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+        wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+        building: '<rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/>',
+        clipboard: '<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+        users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        trending: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+        copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+        shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+        arrowLeft: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>'
+      };
+      return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${map[name] || ''}</svg>`;
+    }
+
+    function showToast(msg, type = 'info') {
+      const wrap = document.getElementById('toastContainer');
+      if (!wrap) return;
+      const el = document.createElement('div');
+      el.className = `toast ${type === 'success' ? 't-success' : type === 'error' ? 't-error' : ''}`;
+      el.innerHTML = `${ic(type === 'success' ? 'checkCircle' : type === 'error' ? 'alert' : 'shield')}<span>${msg}</span>`;
+      wrap.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3400);
+    }
+
+    function openLightbox(url) {
+      const box = document.getElementById('lightboxModal');
+      if (!box) return;
+      box.classList.remove('hidden');
+      box.innerHTML = `<img src="${url}" alt="Foto Bukti Audit" class="lightbox-img" onclick="event.stopPropagation()" />`;
+    }
 
     let sb = null;
     let isLocalMode = window.location.protocol === 'file:';
@@ -69,19 +135,93 @@
       isSubmitted: false,
       activeDim: null,
       filterMode: 'all',
+      searchQuery: '',
       hoTab: 'overview',
       hubSummary: [],
       picaList: [],
       topIssues: [],
+      masterHubs: [],
+      emailLogs: [],
       fHub: 'ALL',
       fDim: 'ALL',
-      fStatus: 'UNRESOLVED'
+      fStatus: 'UNRESOLVED',
+      fSearch: ''
     };
     let charts = {};
 
     function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
     function safeSet(key, val) { try { localStorage.setItem(key, val); } catch {} }
     function safeRemove(key) { try { localStorage.removeItem(key); } catch {} }
+    function tabGet(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
+    function tabSet(key, val) { try { sessionStorage.setItem(key, val); } catch {} }
+    function tabRemove(key) { try { sessionStorage.removeItem(key); } catch {} }
+
+    function getVaultAccounts() {
+      try {
+        const arr = JSON.parse(safeGet(VAULT_KEY) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch { return []; }
+    }
+
+    function saveAccountToVault(user) {
+      const list = getVaultAccounts().filter(u => u.username.toLowerCase() !== user.username.toLowerCase());
+      list.unshift(user);
+      safeSet(VAULT_KEY, JSON.stringify(list));
+    }
+
+    function removeAccountFromVault(username) {
+      const list = getVaultAccounts().filter(u => u.username.toLowerCase() !== username.toLowerCase());
+      safeSet(VAULT_KEY, JSON.stringify(list));
+    }
+
+    function toggleAccountMenu(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('acctMenu');
+      if (!menu) return;
+      renderAccountMenu();
+      menu.classList.toggle('hidden');
+    }
+
+    document.addEventListener('click', () => {
+      const menu = document.getElementById('acctMenu');
+      if (menu) menu.classList.add('hidden');
+    });
+
+    function renderAccountMenu() {
+      const menu = document.getElementById('acctMenu');
+      if (!menu) return;
+      const accounts = getVaultAccounts();
+      const rows = accounts.map(acc => {
+        const isCurrent = currentUser && acc.username.toLowerCase() === currentUser.username.toLowerCase();
+        return `
+          <div class="acct-item ${isCurrent ? 'active' : ''}" onclick="switchAccount('${acc.username}')">
+            <div>
+              <div class="acct-item-name">${acc.hub_name}</div>
+              <div class="acct-item-sub">${acc.username} &bull; ${acc.role === 'HO' ? 'Head Office' : 'PIC HUB'}</div>
+            </div>
+            ${isCurrent ? '<span class="badge b-green">Aktif</span>' : '<span style="font-size:11px;color:#004b93;font-weight:800;">Buka</span>'}
+          </div>`;
+      }).join('');
+
+      menu.innerHTML = `
+        <div class="acct-menu-title">Akun Aktif Tersimpan (${accounts.length})</div>
+        ${rows}
+        <div class="acct-divider"></div>
+        <button type="button" class="btn btn-primary btn-full btn-sm" style="margin-bottom:6px;" onclick="renderLogin('', true)">+ Tambah / Login Akun Lain</button>
+        <button type="button" class="btn btn-light btn-full btn-sm" style="color:#b91c1c;" onclick="logoutCurrent()">Keluar dari Akun Ini Saja</button>
+      `;
+    }
+
+    function switchAccount(username) {
+      const target = getVaultAccounts().find(u => u.username.toLowerCase() === username.toLowerCase());
+      if (!target) return;
+      currentUser = target;
+      tabSet(TAB_SESSION_KEY, JSON.stringify(currentUser));
+      const menu = document.getElementById('acctMenu');
+      if (menu) menu.classList.add('hidden');
+      showToast(`Beralih ke akun ${currentUser.hub_name}`, 'success');
+      enterApp();
+    }
 
     function normalizeChecklistRow(c) {
       if (!DIMS.includes(c.dimension) && DIMS.includes(c.element)) {
@@ -123,11 +263,11 @@
         if (!cfg.configured) {
           document.getElementById('appRoot').innerHTML = `
             <div class="container-sm">
-              <div class="card card-danger">
+              <div class="card card-banner-danger" style="display:block;">
                 <h3 style="font-size:15px;font-weight:800;color:#991b1b;margin-bottom:8px;">Anon Key Supabase Belum Diisi</h3>
-                <p style="font-size:12px;margin-bottom:10px;">${cfg.issue}</p>
-                <div style="font-size:12px;background:#fff;padding:10px;border-radius:10px;border:1px solid #fecaca;">
-                  Buka file <b>index.html</b> dan <b>api/config.js</b>, lalu ganti tulisan <code>TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI</code> dengan kunci <code>sb_publishable_...</code> dari Supabase Anda.
+                <p style="font-size:12.5px;margin-bottom:10px;">${cfg.issue}</p>
+                <div style="font-size:12px;background:#fff;padding:12px;border-radius:10px;border:1px solid #fecaca;">
+                  Buka file <b>index.html</b> dan <b>api/config.js</b>, lalu ganti teks <code>TEMPEL_ANON_KEY_SUPABASE_ANDA_DI_SINI</code> dengan kunci <code>sb_publishable_...</code> dari Supabase Anda.
                 </div>
               </div>
             </div>`;
@@ -156,22 +296,23 @@
     }
 
     function renderLocalSetup(errMsg = '') {
+      setTopbarVisible(true);
       document.getElementById('userControls').classList.add('hidden');
       document.getElementById('appRoot').innerHTML = `
         <div class="container-sm">
           <form class="card card-accent" onsubmit="saveLocalConfig(event)">
-            <div style="text-align:center;margin-bottom:16px;">
+            <div style="text-align:center;margin-bottom:18px;">
               <img src="./logo-ut.png" alt="United Tractors" style="height:34px;margin:0 auto 12px;display:block;" />
-              <span class="badge b-amber">MODE LOKAL</span>
-              <h2 style="font-size:17px;font-weight:800;margin-top:8px;">Konfigurasi Koneksi Supabase</h2>
-              <p style="font-size:12px;color:#64748b;margin-top:4px;">Masukkan Project URL &amp; API Key Supabase untuk pengujian di perangkat lokal.</p>
+              <span class="badge b-amber">MODE PENGUJIAN LOKAL</span>
+              <h2 style="font-size:18px;font-weight:800;margin-top:8px;">Konfigurasi Koneksi Supabase</h2>
+              <p style="font-size:12px;color:#64748b;margin-top:4px;">Masukkan Project URL &amp; Publishable Key Supabase satu kali.</p>
             </div>
             ${errMsg ? `<div class="alert-box">${errMsg}</div>` : ''}
             <label>Supabase Project URL</label>
             <input type="url" id="locUrl" value="https://keicitiwinuvxjfjkqxr.supabase.co" placeholder="https://xxxx.supabase.co" required />
             <label>Supabase Publishable / Anon Key</label>
             <input type="text" id="locKey" placeholder="sb_publishable_... atau eyJhbGci..." required />
-            <button type="submit" class="btn btn-primary btn-full">Simpan &amp; Lanjut ke Halaman Login</button>
+            <button type="submit" class="btn btn-primary btn-full">Simpan &amp; Lanjut ke Portal Login</button>
           </form>
         </div>`;
     }
@@ -180,47 +321,118 @@
       e.preventDefault();
       const url = document.getElementById('locUrl').value.trim().replace(/\/+$/, '');
       const key = document.getElementById('locKey').value.trim();
-      if (!url.startsWith('https://') || !url.endsWith('.supabase.co')) {
-        return renderLocalSetup('Format URL harus diawali https:// dan diakhiri .supabase.co');
-      }
-      if (key.length < 20) {
-        return renderLocalSetup('API Key tidak valid atau terlalu pendek.');
-      }
+      if (!url.startsWith('https://') || !url.endsWith('.supabase.co')) return renderLocalSetup('Format URL harus diawali https:// dan diakhiri .supabase.co');
+      if (key.length < 20) return renderLocalSetup('API Key tidak valid atau terlalu pendek.');
       safeSet(LOCAL_CFG_KEY, JSON.stringify({ url, key }));
       sb = window.supabase.createClient(url, key, { auth: { persistSession: false } });
       renderLogin();
     }
 
     function bootSession() {
-      const saved = safeGet(SESSION_KEY);
-      if (saved) {
-        try {
-          currentUser = JSON.parse(saved);
-          return enterApp();
-        } catch {}
+      const tabSaved = tabGet(TAB_SESSION_KEY);
+      if (tabSaved) {
+        try { currentUser = JSON.parse(tabSaved); return enterApp(); } catch {}
+      }
+      const vault = getVaultAccounts();
+      if (vault.length > 0) {
+        currentUser = vault[0];
+        tabSet(TAB_SESSION_KEY, JSON.stringify(currentUser));
+        return enterApp();
       }
       renderLogin();
     }
 
-    function renderLogin(errMsg = '') {
-      document.getElementById('userControls').classList.add('hidden');
+    function togglePasswordVis() {
+      const inp = document.getElementById('loginPass');
+      if (!inp) return;
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    function renderLogin(errMsg = '', isAddingAccount = false) {
+      setTopbarVisible(false);
+      if (!isAddingAccount) {
+        document.getElementById('userControls').classList.add('hidden');
+      } else {
+        const menu = document.getElementById('acctMenu');
+        if (menu) menu.classList.add('hidden');
+      }
+      const vault = getVaultAccounts();
+      const quickList = vault.length > 0 ? `
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;">
+          <div style="font-size:10.5px;font-weight:800;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;">Akun Aktif di Perangkat Ini:</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${vault.map(acc => `
+              <button type="button" class="btn btn-light btn-sm" style="justify-content:space-between;width:100%;" onclick="switchAccount('${acc.username}')">
+                <span><b>${acc.hub_name}</b> <span style="color:#64748b;font-weight:600;">(${acc.username})</span></span>
+                <span class="badge b-blue">Buka</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>` : '';
+
       document.getElementById('appRoot').innerHTML = `
-        <div class="container-sm">
-          <form class="card card-accent" onsubmit="handleLogin(event)">
-            <div style="text-align:center;margin-bottom:20px;">
-              <img src="./logo-ut.png" alt="United Tractors member of ASTRA" style="height:36px;margin:0 auto 14px;display:block;" />
-              <div style="font-size:11px;font-weight:800;color:#004b93;letter-spacing:1px;text-transform:uppercase;">Digital Self Audit System</div>
-              <h2 style="font-size:18px;font-weight:800;margin-top:4px;color:#0f172a;">Portal Operasional HUB Nasional</h2>
-              <p style="font-size:12px;color:#64748b;margin-top:4px;">Silakan masuk menggunakan akun PIC HUB atau Head Office</p>
+        <div class="login-stage">
+          <div class="login-bg-photo" aria-hidden="true"></div>
+          <div class="login-bg-overlay" aria-hidden="true"></div>
+          <div class="login-bg-shimmer" aria-hidden="true">
+            <div class="glow-orb orb-1"></div>
+            <div class="glow-orb orb-2"></div>
+            <div class="glow-orb orb-3"></div>
+          </div>
+
+          <div class="login-grid">
+            <div class="login-left-panel">
+              <div class="pdc-glass-strip">
+                <div class="pdc-kicker">${ic('shield')} Parts Distribution Center &bull; Smart Warehouse</div>
+                <div class="pdc-headline">Digital Self Audit System &mdash; 9 HUB Nasional</div>
+                <div class="pdc-sub">
+                  Platform terpadu pemantauan standar operasional, bukti lapangan, dan percepatan pemenuhan PICA jaringan HUB Logistic &amp; Transportation Distribution.
+                </div>
+                <div class="pdc-pills">
+                  <span class="pdc-pill"><b>9 HUB</b> Operasional</span>
+                  <span class="pdc-pill"><b>93</b> Checkpoint</span>
+                  <span class="pdc-pill"><b>5</b> Dimensi Berbobot</span>
+                  <span class="pdc-pill"><b>Real-Time</b> Control Tower</span>
+                </div>
+              </div>
             </div>
-            ${errMsg ? `<div class="alert-box">${errMsg}</div>` : ''}
-            <label>Username</label>
-            <input type="text" id="loginUser" placeholder="Contoh: hub_hbpn atau admin_ho" required />
-            <label>Password</label>
-            <input type="password" id="loginPass" placeholder="Masukkan kata sandi" required />
-            <button type="submit" id="loginBtn" class="btn btn-primary btn-full">Masuk ke Aplikasi</button>
-            ${isLocalMode ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-light" style="font-size:11px;padding:6px 10px;" onclick="safeRemove(LOCAL_CFG_KEY);renderLocalSetup();">Ubah Koneksi Supabase Lokal</button></div>` : ''}
-          </form>
+
+            <form class="login-card" onsubmit="handleLogin(event)">
+              <div style="text-align:center;margin-bottom:22px;">
+                <img src="./logo-ut.png" alt="United Tractors member of ASTRA" style="height:36px;margin:0 auto 14px;display:block;" />
+                <div class="login-badge-yellow">Operational Excellence Platform</div>
+                <h2 style="font-size:20px;font-weight:800;color:#0f172a;letter-spacing:-0.3px;">${isAddingAccount ? 'TAMBAH AKUN LOGIN' : 'DIGITAL SELF AUDIT HUB'}</h2>
+                <p style="font-size:12px;color:#475569;margin-top:4px;">Logistic &amp; Transportation Distribution &bull; 9 HUB Nasional</p>
+              </div>
+
+              ${errMsg ? `<div class="alert-box">${errMsg}</div>` : ''}
+
+              <label>Username</label>
+              <div class="input-wrap">
+                <span class="input-icon">${ic('user')}</span>
+                <input type="text" id="loginUser" placeholder="Masukkan username (PIC HUB / HO)" required />
+              </div>
+
+              <label>Password</label>
+              <div class="input-wrap">
+                <span class="input-icon">${ic('lock')}</span>
+                <input type="password" id="loginPass" placeholder="Masukkan kata sandi" style="padding-right:38px;" required />
+                <button type="button" class="pass-toggle" onclick="togglePasswordVis()" title="Tampilkan/Sembunyikan">${ic('eye')}</button>
+              </div>
+
+              <button type="submit" id="loginBtn" class="btn btn-primary btn-full" style="margin-top:8px;letter-spacing:0.3px;">
+                MASUK KE APLIKASI &rarr;
+              </button>
+
+              ${isAddingAccount && currentUser ? `<button type="button" class="btn btn-light btn-full" style="margin-top:8px;" onclick="enterApp()">Batal &amp; Kembali ke ${currentUser.hub_name}</button>` : ''}
+              ${quickList}
+              ${isLocalMode ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-light btn-sm" onclick="safeRemove(LOCAL_CFG_KEY);renderLocalSetup();">Ubah Koneksi Supabase Lokal</button></div>` : ''}
+
+              <div class="login-footer-copy">
+                &copy; PT United Tractors Tbk. All rights reserved.
+              </div>
+            </form>
+          </div>
         </div>`;
     }
 
@@ -228,7 +440,7 @@
       e.preventDefault();
       const btn = document.getElementById('loginBtn');
       btn.disabled = true;
-      btn.textContent = 'Memverifikasi akun...';
+      btn.textContent = 'Memverifikasi kredensial...';
       const uIn = document.getElementById('loginUser').value.trim();
       const pIn = document.getElementById('loginPass').value.trim();
 
@@ -241,8 +453,8 @@
             .eq('password', pIn)
             .maybeSingle();
           if (error) throw error;
-          if (!data) return renderLogin('Username atau kata sandi tidak sesuai.');
-          if (String(data.status).toLowerCase() !== 'active') return renderLogin('Akun Anda berstatus non-aktif. Silakan hubungi Head Office.');
+          if (!data) return renderLogin('Username atau kata sandi tidak sesuai.', Boolean(currentUser));
+          if (String(data.status).toLowerCase() !== 'active') return renderLogin('Akun Anda berstatus non-aktif. Hubungi Head Office.', Boolean(currentUser));
           currentUser = data;
         } else {
           const res = await fetch('/api/auth', {
@@ -251,27 +463,47 @@
             body: JSON.stringify({ username: uIn, password: pIn })
           });
           const data = await res.json();
-          if (!res.ok) return renderLogin(data.error || 'Proses masuk gagal.');
+          if (!res.ok) return renderLogin(data.error || 'Proses masuk gagal.', Boolean(currentUser));
           currentUser = data.user;
         }
-        safeSet(SESSION_KEY, JSON.stringify(currentUser));
+        saveAccountToVault(currentUser);
+        tabSet(TAB_SESSION_KEY, JSON.stringify(currentUser));
+        showToast(`Selamat datang, ${currentUser.hub_name}`, 'success');
         enterApp();
       } catch (err) {
-        renderLogin('Gagal terhubung ke database: ' + err.message);
+        renderLogin('Gagal terhubung ke database: ' + err.message, Boolean(currentUser));
       }
     }
 
-    function logout() {
-      safeRemove(SESSION_KEY);
-      currentUser = null;
-      renderLogin();
+    function logoutCurrent() {
+      const oldName = currentUser?.hub_name || '';
+      if (currentUser) removeAccountFromVault(currentUser.username);
+      tabRemove(TAB_SESSION_KEY);
+      const remaining = getVaultAccounts();
+      if (remaining.length > 0) {
+        currentUser = remaining[0];
+        tabSet(TAB_SESSION_KEY, JSON.stringify(currentUser));
+        showToast(`Keluar dari ${oldName}. Beralih ke ${currentUser.hub_name}.`);
+        enterApp();
+      } else {
+        currentUser = null;
+        showToast('Anda telah keluar dari aplikasi.');
+        renderLogin();
+      }
+    }
+
+    function setTopbarVisible(show) {
+      const tb = document.getElementById('mainTopbar');
+      if (tb) tb.classList.toggle('hidden', !show);
     }
 
     function enterApp() {
+      setTopbarVisible(true);
       const ctrl = document.getElementById('userControls');
       ctrl.classList.remove('hidden');
       document.getElementById('userBadge').textContent = currentUser.hub_name;
       document.getElementById('userRole').textContent = currentUser.role === 'HO' ? 'Head Office Control Tower' : 'PIC Operasional HUB';
+      document.getElementById('userAvatar').textContent = currentUser.role === 'HO' ? 'HO' : (currentUser.hub_code || 'HUB').slice(0, 4);
       if (currentUser.role === 'HO') {
         loadHoDashboard();
       } else {
@@ -279,10 +511,27 @@
       }
     }
 
-    /* ==================== HUB PROFESSIONAL VIEW ==================== */
+    /* ==================== HUB EXECUTIVE OPERATIONAL VIEW ==================== */
+    function computeLiveEstimatedScore() {
+      let totalScore = 0;
+      let hasAny = false;
+      DIMS.forEach(d => {
+        const items = state.checklist.filter(c => c.dimension === d);
+        let yesCnt = 0, validCnt = 0;
+        items.forEach(it => {
+          const yn = state.answers[it.no]?.yes_no;
+          if (yn === 'Yes') { yesCnt++; validCnt++; hasAny = true; }
+          else if (yn === 'No') { validCnt++; hasAny = true; }
+        });
+        const pct = validCnt > 0 ? (yesCnt / validCnt) * 100 : 0;
+        totalScore += pct * WEIGHTS[d];
+      });
+      return hasAny ? totalScore.toFixed(1) : '0.0';
+    }
+
     async function loadHubSession() {
       state.activeDim = null;
-      document.getElementById('appRoot').innerHTML = `<div class="container-hub"><div class="card" style="text-align:center;color:#64748b;">Memuat daftar 93 checkpoint Self Audit...</div></div>`;
+      document.getElementById('appRoot').innerHTML = `<div class="container-hub"><div class="card" style="text-align:center;color:#64748b;padding:36px;">Memuat 93 checkpoint Self Audit...</div></div>`;
       const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
       const [chkRes, audRes, sumRes] = await Promise.all([
         sb.from('master_checklist').select('*').order('no', { ascending: true }),
@@ -301,7 +550,11 @@
       const filledTotal = state.checklist.filter(c => Boolean(state.answers[c.no]?.yes_no)).length;
       const overallPct = totalItems ? Math.round((filledTotal / totalItems) * 100) : 0;
       const openAlerts = Object.values(state.answers).filter(a => a.yes_no === 'No' && a.pica_status !== 'Fulfilled').length;
+      const estScore = computeLiveEstimatedScore();
       const allComplete = totalItems > 0 && filledTotal === totalItems;
+
+      const r = 26, circ = 2 * Math.PI * r;
+      const dashOffset = circ - (overallPct / 100) * circ;
 
       let dimCards = DIMS.map((d, idx) => {
         const items = state.checklist.filter(c => c.dimension === d);
@@ -311,19 +564,22 @@
         const done = filled === items.length && items.length > 0;
         const weightPct = Math.round(WEIGHTS[d] * 100);
         const statusBadge = done
-          ? '<span class="badge b-green">Lengkap</span>'
+          ? `<span class="badge b-green">${ic('check')} Lengkap</span>`
           : filled > 0
           ? `<span class="badge b-amber">Progres ${pct}%</span>`
-          : '<span class="badge b-gray">Belum Diisi</span>';
+          : `<span class="badge b-gray">Belum Diisi</span>`;
 
         return `
-          <div class="dim-card" onclick="openDimension('${d}')">
-            <div class="dim-header">
-              <div>
-                <div class="dim-title">${idx + 1}. ${DIM_LABELS[d] || d}</div>
-                <div class="dim-meta">
-                  Bobot <b>${weightPct}%</b> &bull; <b>${filled} / ${items.length}</b> checkpoint terisi
-                  ${findings > 0 ? ` &bull; <span style="color:#b91c1c;font-weight:700;">${findings} Temuan (No)</span>` : ''}
+          <div class="dim-card ${done ? 'is-done' : ''}" onclick="openDimension('${d}')">
+            <div class="dim-top">
+              <div class="dim-left">
+                <div class="dim-icon">${ic(DIM_ICONS[d] || 'layers', 'icon-lg')}</div>
+                <div>
+                  <div class="dim-title">${idx + 1}. ${DIM_LABELS[d] || d}</div>
+                  <div class="dim-meta">
+                    Bobot <b>${weightPct}%</b> &bull; <b>${filled} / ${items.length}</b> checkpoint
+                    ${findings > 0 ? ` &bull; <span style="color:#b91c1c;font-weight:800;">${findings} Temuan</span>` : ''}
+                  </div>
                 </div>
               </div>
               ${statusBadge}
@@ -335,16 +591,25 @@
       document.getElementById('appRoot').innerHTML = `
         <div class="container-hub">
           <div class="hub-hero">
-            <div class="hub-hero-top">
+            <div class="hub-hero-grid">
               <div>
                 <div class="hub-kicker">Self Audit Operasional HUB</div>
                 <div class="hub-title">${currentUser.hub_name}</div>
-                <div class="hub-sub">Pilih periode audit dan lengkapi seluruh 5 dimensi penilaian di bawah ini.</div>
+                <div class="hub-sub">Periode Pelaksanaan <b>${state.kuartal} Tahun ${state.tahun}</b> &bull; <span class="badge ${state.isSubmitted ? 'b-green' : 'b-blue'}">${state.isSubmitted ? 'Submitted (Final)' : 'Draft Aktif'}</span></div>
               </div>
-              <span class="badge ${state.isSubmitted ? 'b-green' : 'b-blue'}">${state.isSubmitted ? 'Terkirim ke HO (Final)' : 'Status: Draft Aktif'}</span>
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="${r}"/>
+                  <circle class="ring-fg ${overallPct===100?'done':''}" cx="32" cy="32" r="${r}" stroke-dasharray="${circ}" stroke-dashoffset="${dashOffset}"/>
+                </svg>
+                <div>
+                  <div style="font-size:20px;font-weight:800;color:#0f172a;line-height:1;">${overallPct}%</div>
+                  <div style="font-size:11px;font-weight:600;color:#64748b;margin-top:3px;">${filledTotal}/${totalItems} Item</div>
+                </div>
+              </div>
             </div>
 
-            <div class="grid-2">
+            <div class="grid-2" style="margin-top:18px;">
               <div>
                 <label>Tahun Periode</label>
                 <select style="margin-bottom:0;" onchange="state.tahun=Number(this.value);loadHubSession();">
@@ -361,15 +626,15 @@
             </div>
 
             <div class="hub-stats-bar">
-              <div class="hub-stat-item">
+              <div class="hub-stat-box">
                 <div class="hub-stat-val">${filledTotal} / ${totalItems}</div>
                 <div class="hub-stat-lbl">Checkpoint Terisi</div>
               </div>
-              <div class="hub-stat-item">
-                <div class="hub-stat-val">${overallPct}%</div>
-                <div class="hub-stat-lbl">Kelengkapan Audit</div>
+              <div class="hub-stat-box">
+                <div class="hub-stat-val" style="color:#004b93;">${estScore}%</div>
+                <div class="hub-stat-lbl">Estimasi Skor Sementara</div>
               </div>
-              <div class="hub-stat-item">
+              <div class="hub-stat-box">
                 <div class="hub-stat-val" style="color:${openAlerts > 0 ? '#b91c1c' : '#15803d'};">${openAlerts}</div>
                 <div class="hub-stat-lbl">Temuan Open (PICA)</div>
               </div>
@@ -377,34 +642,39 @@
           </div>
 
           ${openAlerts > 0 ? `
-            <div class="card card-danger" style="font-size:12px;color:#7f1d1d;">
-              <b>Perhatian Tindak Lanjut:</b> Terdapat <b>${openAlerts} temuan (No)</b> pada periode ini yang memerlukan catatan perbaikan dan foto bukti pendukung.
+            <div class="card-banner-danger">
+              <div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:#7f1d1d;">
+                ${ic('alert', 'icon-lg')}
+                <div><b>Perhatian Tindak Lanjut:</b> Terdapat <b>${openAlerts} temuan (No)</b> yang memerlukan catatan perbaikan &amp; foto bukti lapangan.</div>
+              </div>
             </div>` : ''}
 
           ${state.isSubmitted ? `
-            <div class="card card-success" style="font-size:12px;font-weight:700;color:#14532d;">
-              Laporan Self Audit periode ${state.tahun} ${state.kuartal} telah resmi dikirim (Submit Final) ke Head Office. Hubungi Admin HO apabila diperlukan pembukaan kunci revisi.
+            <div class="card-banner-success" style="font-size:12.5px;font-weight:700;color:#14532d;display:flex;align-items:center;gap:10px;">
+              ${ic('checkCircle', 'icon-lg')}
+              <div>Laporan Self Audit periode ${state.tahun} ${state.kuartal} telah resmi dikirim (Submit Final) ke Head Office.</div>
             </div>` : ''}
 
-          <div style="font-size:12px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.5px;margin:16px 0 10px;">
-            Daftar Dimensi Penilaian (5 Dimensi)
+          <div style="font-size:11.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.6px;margin:18px 0 10px;">
+            Daftar Dimensi Penilaian (5 Dimensi Berbobot)
           </div>
 
           ${dimCards}
 
           ${!state.isSubmitted ? `
-            <div style="margin-top:18px;">
+            <div style="margin-top:20px;">
               <button class="btn ${allComplete ? 'btn-green' : 'btn-light'} btn-full" ${allComplete ? '' : 'disabled'} onclick="submitFinalAudit()">
-                ${allComplete ? 'KIRIM LAPORAN FINAL AUDIT KE HEAD OFFICE (93/93)' : `Lengkapi Seluruh Checkpoint (${filledTotal}/${totalItems}) untuk Submit Final`}
+                ${ic('send')} ${allComplete ? 'KIRIM LAPORAN FINAL AUDIT KE HEAD OFFICE (93/93)' : `Lengkapi Seluruh Checkpoint (${filledTotal}/${totalItems}) untuk Submit Final`}
               </button>
             </div>` : ''}
         </div>`;
     }
 
     function openDimension(dim) {
-      if (state.isSubmitted) return alert('Laporan audit periode ini sudah dikirim (Submit Final). Hubungi Admin Head Office apabila diperlukan revisi.');
+      if (state.isSubmitted) return showToast('Audit sudah di-submit final. Hubungi HO jika butuh revisi.', 'error');
       state.activeDim = dim;
       state.filterMode = 'all';
+      state.searchQuery = '';
       renderDimensionItems();
       window.scrollTo(0, 0);
     }
@@ -412,9 +682,13 @@
     function renderDimensionItems() {
       const allDimItems = state.checklist.filter(c => c.dimension === state.activeDim);
       const filledDim = allDimItems.filter(c => state.answers[c.no]?.yes_no).length;
+      const pctDim = allDimItems.length ? Math.round((filledDim / allDimItems.length) * 100) : 0;
+      const qLower = state.searchQuery.trim().toLowerCase();
+
       const items = allDimItems.filter(c => {
-        if (state.filterMode === 'empty') return !state.answers[c.no]?.yes_no;
-        if (state.filterMode === 'no') return state.answers[c.no]?.yes_no === 'No';
+        if (state.filterMode === 'empty' && state.answers[c.no]?.yes_no) return false;
+        if (state.filterMode === 'no' && state.answers[c.no]?.yes_no !== 'No') return false;
+        if (qLower && !`${c.element} ${c.sub_element} ${c.description}`.toLowerCase().includes(qLower)) return false;
         return true;
       });
 
@@ -422,19 +696,20 @@
         const a = state.answers[item.no] || {};
         const isNo = a.yes_no === 'No';
         const isYes = a.yes_no === 'Yes';
+        const isNa = a.yes_no === 'N/A';
         return `
-          <div class="chk-card ${isNo ? 'is-finding' : isYes ? 'is-ok' : ''}">
+          <div class="chk-card ${isNo ? 'is-finding' : isYes ? 'is-ok' : isNa ? 'is-na' : ''}">
             <div class="chk-header">
               <span class="chk-code">${item.element} &bull; ${item.sub_element}</span>
-              <span class="chk-num">Item #${item.no}</span>
+              <span class="chk-num">Checkpoint #${item.no}</span>
             </div>
             <div class="chk-desc">${item.description}</div>
 
             <label>Hasil Pemeriksaan</label>
-            <div class="grid-3" style="margin-bottom:12px;">
-              <button type="button" class="choice-btn ${a.yes_no==='Yes'?'sel-yes':''}" onclick="setAns(${item.no},'yes_no','Yes')">Sesuai (Yes)</button>
-              <button type="button" class="choice-btn ${a.yes_no==='No'?'sel-no':''}" onclick="setAns(${item.no},'yes_no','No')">Temuan (No)</button>
-              <button type="button" class="choice-btn ${a.yes_no==='N/A'?'sel-na':''}" onclick="setAns(${item.no},'yes_no','N/A')">Tidak Berlaku</button>
+            <div class="grid-3" style="margin-bottom:14px;">
+              <button type="button" class="choice-btn ${isYes?'sel-yes':''}" onclick="setAns(${item.no},'yes_no','Yes')">${ic('check')} Sesuai (Yes)</button>
+              <button type="button" class="choice-btn ${isNo?'sel-no':''}" onclick="setAns(${item.no},'yes_no','No')">${ic('alert')} Temuan (No)</button>
+              <button type="button" class="choice-btn ${isNa?'sel-na':''}" onclick="setAns(${item.no},'yes_no','N/A')">Tidak Berlaku</button>
             </div>
 
             <div class="grid-2">
@@ -454,17 +729,17 @@
             </div>
 
             <div class="photo-row">
-              <div style="display:flex;align-items:center;gap:10px;">
-                ${a.evidence_url ? `<img src="${a.evidence_url}" alt="Bukti" class="photo-thumb" />` : ''}
+              <div style="display:flex;align-items:center;gap:12px;">
+                ${a.evidence_url ? `<img src="${a.evidence_url}" alt="Bukti" class="photo-thumb" onclick="openLightbox('${a.evidence_url}')" title="Klik untuk perbesar" />` : `<div class="dim-icon" style="width:40px;height:40px;">${ic('camera')}</div>`}
                 <div>
-                  <div style="font-size:12px;font-weight:700;color:#0f172a;">Foto Bukti Lapangan</div>
-                  <div style="font-size:11px;color:#64748b;">${a.evidence_url ? 'Foto berhasil terunggah' : 'Belum ada foto terlampir'}</div>
+                  <div style="font-size:12.5px;font-weight:800;color:#0f172a;">Foto Bukti Lapangan</div>
+                  <div style="font-size:11px;color:#64748b;">${a.evidence_url ? 'Terunggah &bull; Klik foto untuk perbesar' : 'Belum ada foto terlampir'}</div>
                 </div>
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
-                ${a.evidence_url ? `<a href="${a.evidence_url}" target="_blank" class="btn btn-light" style="padding:7px 10px;">Lihat</a>` : ''}
-                <label class="btn btn-dark" style="margin:0;cursor:pointer;padding:7px 12px;">
-                  <span id="upLbl_${item.no}">${a.evidence_url ? 'Ganti Foto' : 'Unggah Foto'}</span>
+                ${a.evidence_url ? `<button type="button" class="btn btn-light btn-sm" onclick="openLightbox('${a.evidence_url}')">Perbesar</button>` : ''}
+                <label class="btn btn-dark btn-sm" style="margin:0;cursor:pointer;">
+                  ${ic('camera')} <span id="upLbl_${item.no}">${a.evidence_url ? 'Ganti Foto' : 'Unggah Foto'}</span>
                   <input type="file" accept="image/*" capture="environment" class="hidden" onchange="uploadPhoto(event, ${item.no}, '${item.sub_element.replace(/'/g,'')}')" />
                 </label>
               </div>
@@ -474,26 +749,33 @@
 
       document.getElementById('appRoot').innerHTML = `
         <div class="container-hub">
-          <div class="card" style="padding:16px 18px;">
+          <div class="card" style="padding:18px 20px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-              <button class="btn btn-light" onclick="renderHubHome()">&larr; Daftar Dimensi</button>
-              <span class="badge b-blue">${filledDim} / ${allDimItems.length} Terisi</span>
+              <button class="btn btn-light btn-sm" onclick="renderHubHome()">${ic('arrowLeft')} Daftar Dimensi</button>
+              <span class="badge ${pctDim===100?'b-green':'b-blue'}">${filledDim} / ${allDimItems.length} Terisi (${pctDim}%)</span>
             </div>
-            <div style="font-size:17px;font-weight:800;color:#0f172a;">${DIM_LABELS[state.activeDim] || state.activeDim}</div>
-            <div class="grid-3" style="margin-top:12px;">
+            <div style="font-size:18px;font-weight:800;color:#0f172a;">${DIM_LABELS[state.activeDim] || state.activeDim}</div>
+            <div class="progress-bg" style="margin-bottom:14px;"><div class="progress-fill ${pctDim===100?'done':''}" style="width:${pctDim}%"></div></div>
+
+            <div class="input-wrap" style="margin-bottom:10px;">
+              <span class="input-icon">${ic('search')}</span>
+              <input type="text" placeholder="Cari checkpoint dalam dimensi ini..." value="${state.searchQuery.replace(/"/g,'&quot;')}" oninput="state.searchQuery=this.value;renderDimensionItems();" />
+            </div>
+
+            <div class="grid-3">
               ${[['all','Semua Item'],['empty','Belum Diisi'],['no','Temuan (No)']].map(([k,l]) => `
-                <button class="btn ${state.filterMode===k?'btn-dark':'btn-light'}" onclick="state.filterMode='${k}';renderDimensionItems();">${l}</button>
+                <button class="btn btn-sm ${state.filterMode===k?'btn-dark':'btn-light'}" onclick="state.filterMode='${k}';renderDimensionItems();">${l}</button>
               `).join('')}
             </div>
           </div>
 
-          ${cards || '<div class="card" style="text-align:center;font-size:13px;color:#64748b;padding:28px;">Tidak ada item checkpoint pada filter ini.</div>'}
+          ${cards || '<div class="card" style="text-align:center;font-size:13px;color:#64748b;padding:32px;">Tidak ada item checkpoint yang sesuai dengan filter pencarian.</div>'}
         </div>
 
         <div class="sticky-bar">
           <div class="sticky-inner">
-            <button class="btn btn-light" style="width:32%;" onclick="renderHubHome()">Kembali</button>
-            <button class="btn btn-primary" style="width:68%;" id="btnSaveDraft" onclick="saveDimensionDraft()">Simpan Draft Dimensi</button>
+            <button class="btn btn-light" style="width:30%;" onclick="renderHubHome()">Kembali</button>
+            <button class="btn btn-primary" style="width:70%;" id="btnSaveDraft" onclick="saveDimensionDraft()">${ic('save')} Simpan Draft Dimensi</button>
           </div>
         </div>`;
     }
@@ -534,9 +816,10 @@
         if (error) throw error;
         const { data } = sb.storage.from('evidence-photos').getPublicUrl(path);
         setAns(no, 'evidence_url', data.publicUrl);
+        showToast(`Foto bukti Item #${no} berhasil diunggah`, 'success');
         renderDimensionItems();
       } catch (err) {
-        alert('Gagal mengunggah foto bukti: ' + err.message);
+        showToast('Gagal mengunggah foto: ' + err.message, 'error');
         lbl.textContent = 'Unggah Foto';
       }
     }
@@ -544,7 +827,7 @@
     async function saveDimensionDraft() {
       const btn = document.getElementById('btnSaveDraft');
       btn.disabled = true;
-      btn.textContent = 'Menyimpan draft...';
+      btn.innerHTML = 'Menyimpan draft...';
       const sessionId = `${currentUser.hub_name}_${state.tahun}_${state.kuartal}`;
       const rows = state.checklist
         .filter(c => c.dimension === state.activeDim)
@@ -573,9 +856,9 @@
         });
       if (rows.length) {
         const { error } = await sb.from('audit_data').upsert(rows, { onConflict: 'row_key' });
-        if (error) { alert('Gagal menyimpan draft: ' + error.message); btn.disabled = false; btn.textContent = 'Simpan Draft Dimensi'; return; }
+        if (error) { showToast('Gagal menyimpan draft: ' + error.message, 'error'); btn.disabled = false; btn.innerHTML = `${ic('save')} Simpan Draft Dimensi`; return; }
       }
-      alert(`Draft dimensi ${DIM_LABELS[state.activeDim] || state.activeDim} berhasil disimpan.`);
+      showToast(`Draft ${DIM_LABELS[state.activeDim] || state.activeDim} tersimpan!`, 'success');
       renderHubHome();
       window.scrollTo(0, 0);
     }
@@ -616,22 +899,25 @@
         submitted_at: new Date().toISOString()
       }, { onConflict: 'session_id' });
 
-      if (error) return alert('Gagal mengirim laporan final: ' + error.message);
-      alert(`Laporan Final Berhasil Dikirim! Total Skor: ${finalScore}% | Total Temuan PICA: ${totalPica}`);
+      if (error) return showToast('Gagal mengirim laporan final: ' + error.message, 'error');
+      showToast(`Laporan Final Terkirim! Skor: ${finalScore}% | PICA: ${totalPica}`, 'success');
       loadHubSession();
     }
 
-    /* ==================== HO CONTROL TOWER VIEW ==================== */
+    /* ==================== HO EXECUTIVE CONTROL TOWER ==================== */
     async function loadHoDashboard() {
-      document.getElementById('appRoot').innerHTML = `<div class="container"><div class="card" style="text-align:center;color:#64748b;">Memuat Control Tower Head Office...</div></div>`;
-      const [hubRes, chkRes, sumRes, audRes] = await Promise.all([
+      document.getElementById('appRoot').innerHTML = `<div class="container-sm"><div class="card" style="text-align:center;color:#64748b;padding:36px;">Memuat Control Tower Head Office...</div></div>`;
+      const [hubRes, chkRes, sumRes, audRes, logRes] = await Promise.all([
         sb.from('master_hub').select('*').order('hub_code', { ascending: true }),
         sb.from('master_checklist').select('*'),
         sb.from('summary_submit').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
-        sb.from('audit_data').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal)
+        sb.from('audit_data').select('*').eq('tahun', state.tahun).eq('kuartal', state.kuartal),
+        sb.from('email_logs').select('*').order('sent_at', { ascending: false }).limit(30)
       ]);
 
       const masterHubs = hubRes.data || [];
+      state.masterHubs = masterHubs;
+      state.emailLogs = logRes.error ? [] : (logRes.data || []);
       const descMap = {};
       (chkRes.data || []).map(normalizeChecklistRow).forEach(c => { descMap[Number(c.no)] = c.description; });
 
@@ -683,49 +969,110 @@
       const submitted = state.hubSummary.filter(h => h.status === 'Submitted');
       const avgScore = submitted.length ? (submitted.reduce((a, b) => a + b.total, 0) / submitted.length).toFixed(1) : '0.0';
       const openCount = state.picaList.filter(p => p.pica_status !== 'Fulfilled').length;
+      const critCount = state.picaList.filter(p => p.urgency === 'OVERDUE' || p.urgency === 'CRITICAL').length;
       const fulfillRate = state.picaList.length ? Math.round(((state.picaList.length - openCount) / state.picaList.length) * 100) : 100;
 
       let contentHtml = '';
       if (state.hoTab === 'overview') {
         contentHtml = `
-          ${openCount > 0 ? `<div class="card card-danger" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <div style="font-size:13px;color:#7f1d1d;"><b>PERINGATAN PEMENUHAN:</b> Terdapat <b>${openCount} temuan PICA</b> yang belum berstatus Fulfilled lintas HUB.</div>
-            <button class="btn btn-red" onclick="state.hoTab='alerts';renderHoView();">Tindak Lanjuti Sekarang &rarr;</button>
-          </div>` : ''}
-          <div class="grid-4">
-            <div class="kpi-card"><div class="kpi-label">HUB Submitted</div><div class="kpi-val">${submitted.length} / ${state.hubSummary.length}</div></div>
-            <div class="kpi-card" style="border-left-color:#0f172a;"><div class="kpi-label">Rata-Rata Skor Nasional</div><div class="kpi-val">${avgScore}%</div></div>
-            <div class="kpi-card" style="border-left-color:#b91c1c;"><div class="kpi-label">Temuan Open (PICA)</div><div class="kpi-val" style="color:#b91c1c;">${openCount}</div></div>
-            <div class="kpi-card" style="border-left-color:#15803d;"><div class="kpi-label">Fulfillment Rate</div><div class="kpi-val" style="color:#15803d;">${fulfillRate}%</div></div>
+          ${openCount > 0 ? `
+            <div class="card-banner-danger">
+              <div style="display:flex;align-items:center;gap:12px;">
+                <div class="kpi-icon-box" style="background:#fee2e2;color:#b91c1c;">${ic('alert', 'icon-lg')}</div>
+                <div>
+                  <div style="font-size:13.5px;font-weight:800;color:#7f1d1d;">PERINGATAN PEMENUHAN: ${openCount} Temuan PICA Belum Terpenuhi</div>
+                  <div style="font-size:12px;color:#991b1b;">Terdapat <b>${critCount} temuan prioritas Kritis/Overdue</b> yang memerlukan tindak lanjut segera.</div>
+                </div>
+              </div>
+              <button class="btn btn-red btn-sm" onclick="state.hoTab='alerts';renderHoView();">Tindak Lanjuti &rarr;</button>
+            </div>` : ''}
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <div class="kpi-label">HUB Submitted</div>
+                <div class="kpi-icon-box" style="background:#fef9c3;color:#854d0e;">${ic('building', 'icon-lg')}</div>
+              </div>
+              <div class="kpi-val">${submitted.length} <span style="font-size:15px;color:#94a3b8;font-weight:700;">/ ${state.hubSummary.length}</span></div>
+              <div class="kpi-foot">Partisipasi Periode ${state.kuartal} ${state.tahun}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <div class="kpi-label">Rata-Rata Skor</div>
+                <div class="kpi-icon-box" style="background:#eff6ff;color:#004b93;">${ic('trophy', 'icon-lg')}</div>
+              </div>
+              <div class="kpi-val" style="color:#004b93;">${avgScore}%</div>
+              <div class="kpi-foot">Target Standar Nasional: &ge; 80%</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <div class="kpi-label">Temuan Open (PICA)</div>
+                <div class="kpi-icon-box" style="background:#fee2e2;color:#b91c1c;">${ic('bell', 'icon-lg')}</div>
+              </div>
+              <div class="kpi-val" style="color:#b91c1c;">${openCount}</div>
+              <div class="kpi-foot">${critCount} Kritis / Melewati Target</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <div class="kpi-label">Fulfillment Rate</div>
+                <div class="kpi-icon-box" style="background:#dcfce7;color:#15803d;">${ic('checkCircle', 'icon-lg')}</div>
+              </div>
+              <div class="kpi-val" style="color:#15803d;">${fulfillRate}%</div>
+              <div class="kpi-foot">Penyelesaian Temuan Audit</div>
+            </div>
           </div>
+
           <div class="grid-2">
-            <div class="card"><h4 style="font-size:13px;font-weight:800;margin-bottom:10px;">Perbandingan Skor Total Antar HUB (%)</h4><canvas id="chartHubs" height="190"></canvas></div>
-            <div class="card"><h4 style="font-size:13px;font-weight:800;margin-bottom:10px;">Rata-Rata Skor 5 Dimensi Nasional (%)</h4><canvas id="chartDims" height="190"></canvas></div>
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h4 style="font-size:14px;font-weight:800;">Perbandingan Skor Total Antar HUB (%)</h4>
+                <span class="badge b-green">Target &ge; 80%</span>
+              </div>
+              <canvas id="chartHubs" height="210"></canvas>
+            </div>
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h4 style="font-size:14px;font-weight:800;">Keseimbangan 5 Dimensi Nasional (%)</h4>
+                <span class="badge b-blue">Rata-Rata</span>
+              </div>
+              <canvas id="chartDims" height="210"></canvas>
+            </div>
           </div>`;
       } else if (state.hoTab === 'alerts') {
         const rankMap = { OVERDUE: 1, CRITICAL: 2, URGENT: 3, PROGRESS: 4, FULFILLED: 5 };
+        const qS = state.fSearch.trim().toLowerCase();
         const filtered = state.picaList
           .filter(p => state.fHub === 'ALL' || p.hub_name === state.fHub)
           .filter(p => state.fDim === 'ALL' || p.dimension === state.fDim)
           .filter(p => state.fStatus === 'ALL' ? true : (state.fStatus === 'UNRESOLVED' ? p.pica_status !== 'Fulfilled' : p.pica_status === state.fStatus))
+          .filter(p => !qS || `${p.hub_name} ${p.dimension} ${p.sub_element} ${p.remarks} ${p.description}`.toLowerCase().includes(qS))
           .sort((a, b) => rankMap[a.urgency] - rankMap[b.urgency]);
 
         contentHtml = `
           <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-              <h3 style="font-size:15px;font-weight:800;">Pusat Peringatan Temuan &amp; PICA</h3>
-              <button class="btn btn-primary" onclick="copyWaAlert()">Salin Pesan Peringatan WA</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+              <div>
+                <h3 style="font-size:16px;font-weight:800;">Pusat Peringatan Temuan &amp; Tindak Lanjut PICA</h3>
+                <p style="font-size:12px;color:#64748b;">Menampilkan ${filtered.length} temuan sesuai filter aktif</p>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="copyWaAlert()">${ic('copy')} Salin Pesan Peringatan WA</button>
             </div>
-            <div class="grid-3" style="margin-bottom:10px;">
-              <select onchange="state.fHub=this.value;renderHoView();">
+
+            <div class="input-wrap" style="margin-bottom:10px;">
+              <span class="input-icon">${ic('search')}</span>
+              <input type="text" placeholder="Cari kata kunci temuan, HUB, atau sub-element..." value="${state.fSearch.replace(/"/g,'&quot;')}" oninput="state.fSearch=this.value;renderHoView();" />
+            </div>
+
+            <div class="grid-3" style="margin-bottom:14px;">
+              <select style="margin-bottom:0;" onchange="state.fHub=this.value;renderHoView();">
                 <option value="ALL">Semua HUB</option>
                 ${state.hubSummary.map(h => `<option value="${h.hub_name}" ${state.fHub===h.hub_name?'selected':''}>${h.hub_name}</option>`).join('')}
               </select>
-              <select onchange="state.fDim=this.value;renderHoView();">
+              <select style="margin-bottom:0;" onchange="state.fDim=this.value;renderHoView();">
                 <option value="ALL">Semua Dimensi</option>
                 ${DIMS.map(d => `<option value="${d}" ${state.fDim===d?'selected':''}>${DIM_LABELS[d] || d}</option>`).join('')}
               </select>
-              <select onchange="state.fStatus=this.value;renderHoView();">
+              <select style="margin-bottom:0;" onchange="state.fStatus=this.value;renderHoView();">
                 <option value="UNRESOLVED" ${state.fStatus==='UNRESOLVED'?'selected':''}>Belum Fulfilled</option>
                 <option value="ALL" ${state.fStatus==='ALL'?'selected':''}>Semua Status</option>
                 <option value="Open" ${state.fStatus==='Open'?'selected':''}>Open</option>
@@ -733,22 +1080,23 @@
                 <option value="Fulfilled" ${state.fStatus==='Fulfilled'?'selected':''}>Fulfilled</option>
               </select>
             </div>
+
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Prioritas</th><th>HUB</th><th>Dimensi / Item</th><th>Temuan &amp; Tindak Lanjut</th><th>Target</th><th>Status</th><th>Aksi</th></tr></thead>
                 <tbody>
-                  ${filtered.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">Tidak ada temuan pada filter ini.</td></tr>` : filtered.map(p => {
+                  ${filtered.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:28px;">Tidak ada temuan pada filter ini.</td></tr>` : filtered.map(p => {
                     const cls = (p.urgency==='OVERDUE'||p.urgency==='CRITICAL') ? 'b-red' : p.urgency==='URGENT' ? 'b-amber' : p.urgency==='PROGRESS' ? 'b-blue' : 'b-green';
                     return `<tr>
                       <td><span class="badge ${cls}">${p.urgency}</span></td>
-                      <td style="font-weight:700;white-space:nowrap;">${p.hub_name}</td>
-                      <td><b>${p.dimension}</b><br/><span style="color:#64748b;">${p.sub_element}</span></td>
-                      <td>${p.remarks || p.description}${p.follow_up_note ? `<br/><span style="color:#004b93;"><b>Tindak Lanjut:</b> ${p.follow_up_note}</span>` : ''}</td>
+                      <td style="font-weight:800;white-space:nowrap;">${p.hub_name}</td>
+                      <td><b>${p.dimension}</b><br/><span style="color:#64748b;font-size:11px;">${p.sub_element}</span></td>
+                      <td>${p.remarks || p.description}${p.follow_up_note ? `<br/><span style="color:#004b93;font-size:11.5px;"><b>Tindak Lanjut:</b> ${p.follow_up_note}</span>` : ''}</td>
                       <td style="white-space:nowrap;">${p.target_date || '-'}</td>
                       <td style="font-weight:700;">${p.pica_status}</td>
                       <td style="white-space:nowrap;">
-                        <button class="btn btn-primary" onclick="openPicaModal('${p.row_key}')">Update</button>
-                        ${p.evidence_url ? `<a href="${p.evidence_url}" target="_blank" class="btn btn-light">Foto</a>` : ''}
+                        <button class="btn btn-primary btn-sm" onclick="openPicaModal('${p.row_key}')">Update</button>
+                        ${p.evidence_url ? `<button class="btn btn-light btn-sm" onclick="openLightbox('${p.evidence_url}')">Foto</button>` : ''}
                       </td>
                     </tr>`;
                   }).join('')}
@@ -760,24 +1108,34 @@
         const sorted = [...state.hubSummary].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
         contentHtml = `
           <div class="card">
-            <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">Ranking &amp; Matriks Skor 9 HUB Nasional</h3>
+            <h3 style="font-size:16px;font-weight:800;margin-bottom:4px;">Ranking &amp; Matriks Skor 9 HUB Nasional</h3>
+            <p style="font-size:12px;color:#64748b;margin-bottom:14px;">Peringkat otomatis berdasarkan skor berbobot 5 dimensi</p>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>HUB</th><th>Status</th><th>Total</th><th>PICA</th><th>Tools</th><th>Infra</th><th>Ops</th><th>People</th><th>CI</th><th>Kontrol</th></tr></thead>
+                <thead><tr><th>#</th><th>HUB</th><th>Status</th><th>Skor Total</th><th>PICA</th><th>Tools</th><th>Infra</th><th>Ops</th><th>People</th><th>CI</th><th>Kontrol</th></tr></thead>
                 <tbody>
-                  ${sorted.map((h, i) => `<tr>
-                    <td style="font-weight:800;">${i+1}</td>
-                    <td style="font-weight:700;">${h.hub_name}</td>
-                    <td><span class="badge ${h.status==='Submitted'?'b-green':h.status.startsWith('Draft')?'b-amber':'b-gray'}">${h.status}</span></td>
-                    <td style="font-weight:800;">${h.total !== null ? h.total+'%' : '-'}</td>
-                    <td>${h.pica ?? '-'}</td>
-                    <td>${h.tools !== null ? h.tools+'%' : '-'}</td>
-                    <td>${h.infra !== null ? h.infra+'%' : '-'}</td>
-                    <td>${h.ops !== null ? h.ops+'%' : '-'}</td>
-                    <td>${h.people !== null ? h.people+'%' : '-'}</td>
-                    <td>${h.ci !== null ? h.ci+'%' : '-'}</td>
-                    <td>${h.status==='Submitted' ? `<button class="btn btn-light" onclick="reopenHub('${h.hub_name}')">Buka Kunci</button>` : '-'}</td>
-                  </tr>`).join('')}
+                  ${sorted.map((h, i) => {
+                    const barColor = (h.total ?? 0) >= 80 ? '#15803d' : '#f59e0b';
+                    return `<tr>
+                      <td style="font-weight:800;">${i+1}</td>
+                      <td style="font-weight:800;white-space:nowrap;">${h.hub_name}</td>
+                      <td><span class="badge ${h.status==='Submitted'?'b-green':h.status.startsWith('Draft')?'b-amber':'b-gray'}">${h.status}</span></td>
+                      <td>
+                        ${h.total !== null ? `
+                          <div class="score-bar-inline">
+                            <span style="font-weight:800;min-width:42px;">${h.total}%</span>
+                            <div class="score-mini-track"><div class="score-mini-fill" style="width:${h.total}%;background:${barColor};"></div></div>
+                          </div>` : '-'}
+                      </td>
+                      <td>${h.pica !== null ? `<span class="badge ${h.pica>0?'b-red':'b-green'}">${h.pica}</span>` : '-'}</td>
+                      <td>${h.tools !== null ? h.tools+'%' : '-'}</td>
+                      <td>${h.infra !== null ? h.infra+'%' : '-'}</td>
+                      <td>${h.ops !== null ? h.ops+'%' : '-'}</td>
+                      <td>${h.people !== null ? h.people+'%' : '-'}</td>
+                      <td>${h.ci !== null ? h.ci+'%' : '-'}</td>
+                      <td>${h.status==='Submitted' ? `<button class="btn btn-light btn-sm" onclick="reopenHub('${h.hub_name}')">Buka Kunci</button>` : '-'}</td>
+                    </tr>`;
+                  }).join('')}
                 </tbody>
               </table>
             </div>
@@ -785,15 +1143,16 @@
       } else if (state.hoTab === 'analytics') {
         contentHtml = `
           <div class="card">
-            <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">Top 10 Temuan Berulang Lintas HUB</h3>
+            <h3 style="font-size:16px;font-weight:800;margin-bottom:4px;">Top 10 Temuan Berulang Lintas HUB</h3>
+            <p style="font-size:12px;color:#64748b;margin-bottom:14px;">Prioritas program perbaikan sistemik tingkat nasional</p>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Dimensi</th><th>Sub-Element</th><th>Checkpoint</th><th>Frekuensi</th><th>HUB Terdampak</th></tr></thead>
                 <tbody>
-                  ${state.topIssues.length === 0 ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">Belum ada temuan pada periode ini.</td></tr>` : state.topIssues.map(t => `
+                  ${state.topIssues.length === 0 ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:28px;">Belum ada temuan pada periode ini.</td></tr>` : state.topIssues.map(t => `
                     <tr>
-                      <td style="font-weight:700;">${t.dimension}</td>
-                      <td>${t.sub_element}</td>
+                      <td style="font-weight:800;">${t.dimension}</td>
+                      <td style="white-space:nowrap;">${t.sub_element}</td>
                       <td>${t.description}</td>
                       <td><span class="badge b-red">${t.count} HUB</span></td>
                       <td>${t.hubs.join(', ')}</td>
@@ -802,34 +1161,110 @@
               </table>
             </div>
           </div>`;
+      } else if (state.hoTab === 'email') {
+        contentHtml = `
+          <div class="card card-accent">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+              <div>
+                <span class="badge b-blue">${ic('mail')} VERCEL CRON OTOMATIS AKTIF</span>
+                <h3 style="font-size:16px;font-weight:800;margin-top:8px;">Trigger Notifikasi Email Pelaksanaan Audit Kuartalan</h3>
+                <p style="font-size:12px;color:#64748b;margin-top:3px;">
+                  Jadwal otomatis: <b>Setiap tanggal 1 Januari (Q1), 1 April (Q2), 1 Juli (Q3), dan 1 Oktober (Q4) pukul 08:00 WIB</b>.
+                </p>
+              </div>
+              <button class="btn btn-primary" id="btnSendAllEmail" onclick="triggerQuarterlyEmail('')">
+                ${ic('send')} Kirim Notifikasi ${state.tahun} ${state.kuartal} Sekarang
+              </button>
+            </div>
+            <div id="emailTriggerStatus" style="font-size:12px;margin-bottom:12px;"></div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Kode</th><th>Nama HUB</th><th>Email PIC HUB (Penerima Notifikasi)</th><th>Aksi</th></tr>
+                </thead>
+                <tbody>
+                  ${state.masterHubs.map(h => `
+                    <tr>
+                      <td style="font-weight:800;">${h.hub_code}</td>
+                      <td style="font-weight:700;white-space:nowrap;">${h.hub_name}</td>
+                      <td>
+                        <input type="email" id="picEmail_${h.hub_code}" value="${(h.pic_email || '').replace(/"/g,'&quot;')}" placeholder="contoh: pic.${h.hub_code.toLowerCase()}@unitedtractors.com" style="margin-bottom:0;" />
+                      </td>
+                      <td style="white-space:nowrap;">
+                        <button class="btn btn-dark btn-sm" onclick="saveHubEmail('${h.hub_code}')">Simpan</button>
+                        <button class="btn btn-light btn-sm" onclick="triggerQuarterlyEmail('${h.hub_code}')">Tes Kirim</button>
+                      </td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">Riwayat Pengiriman Notifikasi Email</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Waktu Kirim</th><th>Periode</th><th>HUB</th><th>Email Tujuan</th><th>Status</th><th>Keterangan</th></tr></thead>
+                <tbody>
+                  ${state.emailLogs.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">Belum ada riwayat pengiriman email.</td></tr>` : state.emailLogs.map(l => `
+                    <tr>
+                      <td style="white-space:nowrap;">${new Date(l.sent_at).toLocaleString('id-ID')}</td>
+                      <td style="font-weight:700;">${l.tahun} ${l.kuartal}</td>
+                      <td style="font-weight:700;">${l.hub_name}</td>
+                      <td>${l.recipient_email}</td>
+                      <td><span class="badge ${l.status==='Sent'?'b-green':'b-red'}">${l.status}</span></td>
+                      <td style="color:#64748b;">${l.error_message || 'Berhasil terkirim'}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
       }
 
       document.getElementById('appRoot').innerHTML = `
-        <div class="container">
-          <div class="tabs">
-            <button class="tab-btn ${state.hoTab==='overview'?'active':''}" onclick="state.hoTab='overview';renderHoView();">Overview</button>
-            <button class="tab-btn ${state.hoTab==='alerts'?'active':''}" onclick="state.hoTab='alerts';renderHoView();">Peringatan &amp; PICA (${openCount})</button>
-            <button class="tab-btn ${state.hoTab==='ranking'?'active':''}" onclick="state.hoTab='ranking';renderHoView();">Ranking HUB</button>
-            <button class="tab-btn ${state.hoTab==='analytics'?'active':''}" onclick="state.hoTab='analytics';renderHoView();">Analitik Dimensi</button>
-          </div>
-          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <div>
-              <div style="font-size:11px;font-weight:800;color:#004b93;letter-spacing:0.6px;">HEAD OFFICE CONTROL TOWER</div>
-              <div style="font-size:16px;font-weight:800;">Monitoring Self Audit 9 HUB Nasional</div>
+        <div class="ho-shell">
+          <aside class="ho-sidebar">
+            <div class="sidebar-section-lbl">Control Tower Menu</div>
+            <button class="nav-item ${state.hoTab==='overview'?'active':''}" onclick="state.hoTab='overview';renderHoView();">
+              <span class="nav-item-left">${ic('dashboard')} Overview</span>
+            </button>
+            <button class="nav-item ${state.hoTab==='alerts'?'active':''}" onclick="state.hoTab='alerts';renderHoView();">
+              <span class="nav-item-left">${ic('bell')} Peringatan &amp; PICA</span>
+              ${openCount > 0 ? `<span class="nav-badge">${openCount}</span>` : ''}
+            </button>
+            <button class="nav-item ${state.hoTab==='ranking'?'active':''}" onclick="state.hoTab='ranking';renderHoView();">
+              <span class="nav-item-left">${ic('trophy')} Ranking HUB</span>
+            </button>
+            <button class="nav-item ${state.hoTab==='analytics'?'active':''}" onclick="state.hoTab='analytics';renderHoView();">
+              <span class="nav-item-left">${ic('layers')} Analitik Dimensi</span>
+            </button>
+            <div class="sidebar-section-lbl" style="margin-top:8px;">Otomasi</div>
+            <button class="nav-item ${state.hoTab==='email'?'active':''}" onclick="state.hoTab='email';renderHoView();">
+              <span class="nav-item-left">${ic('mail')} Notifikasi Email</span>
+            </button>
+          </aside>
+
+          <section class="ho-main">
+            <div class="card" style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+              <div>
+                <div style="font-size:11px;font-weight:800;color:#004b93;letter-spacing:0.7px;">HEAD OFFICE CONTROL TOWER</div>
+                <div style="font-size:17px;font-weight:800;color:#0f172a;">Monitoring Self Audit 9 HUB Nasional</div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <select style="width:auto;margin:0;padding:8px 12px;" onchange="state.tahun=Number(this.value);loadHoDashboard();">
+                  <option value="2026" ${state.tahun===2026?'selected':''}>2026</option>
+                  <option value="2027" ${state.tahun===2027?'selected':''}>2027</option>
+                </select>
+                <select style="width:auto;margin:0;padding:8px 12px;" onchange="state.kuartal=this.value;loadHoDashboard();">
+                  ${['Q1','Q2','Q3','Q4'].map(q => `<option value="${q}" ${state.kuartal===q?'selected':''}>${q}</option>`).join('')}
+                </select>
+                <button class="btn btn-light btn-sm" onclick="loadHoDashboard()">${ic('refresh')} Refresh</button>
+                <button class="btn btn-primary btn-sm" onclick="exportExcel()">${ic('download')} Export Excel</button>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <select style="width:auto;margin:0;" onchange="state.tahun=Number(this.value);loadHoDashboard();">
-                <option value="2026" ${state.tahun===2026?'selected':''}>2026</option>
-                <option value="2027" ${state.tahun===2027?'selected':''}>2027</option>
-              </select>
-              <select style="width:auto;margin:0;" onchange="state.kuartal=this.value;loadHoDashboard();">
-                ${['Q1','Q2','Q3','Q4'].map(q => `<option value="${q}" ${state.kuartal===q?'selected':''}>${q}</option>`).join('')}
-              </select>
-              <button class="btn btn-light" onclick="loadHoDashboard()">Refresh</button>
-              <button class="btn btn-primary" onclick="exportExcel()">Export Excel</button>
-            </div>
-          </div>
-          ${contentHtml}
+            ${contentHtml}
+          </section>
         </div>
         <div id="picaModal" class="modal-backdrop hidden"></div>`;
 
@@ -848,25 +1283,44 @@
         data: {
           labels: state.hubSummary.map(h => h.hub_name.replace('HUB ', '')),
           datasets: [{
+            label: 'Skor (%)',
             data: state.hubSummary.map(h => h.total ?? 0),
             backgroundColor: state.hubSummary.map(h => (h.total ?? 0) >= 80 ? '#15803d' : (h.total > 0 ? '#ffd200' : '#e2e8f0')),
-            borderRadius: 6
+            borderRadius: 7,
+            maxBarThickness: 34
           }]
         },
-        options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } }
+        options: {
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, max: 100, grid: { color: '#f1f5f9' } },
+            x: { grid: { display: false } }
+          }
+        }
       });
 
+      const dimAvgs = ['tools','infra','ops','people','ci'].map(k =>
+        submitted.length ? Number((submitted.reduce((a,b) => a + b[k], 0)/submitted.length).toFixed(1)) : 0
+      );
+
       charts.dims = new Chart(ctx2, {
-        type: 'bar',
+        type: 'radar',
         data: {
           labels: ['Tools', 'Infrastructure', 'Operation', 'People', 'Cont. Imp'],
           datasets: [{
-            data: ['tools','infra','ops','people','ci'].map(k => submitted.length ? Number((submitted.reduce((a,b) => a + b[k], 0)/submitted.length).toFixed(1)) : 0),
-            backgroundColor: '#0f172a',
-            borderRadius: 6
+            label: 'Rata-Rata Nasional (%)',
+            data: dimAvgs,
+            backgroundColor: 'rgba(0, 75, 147, 0.16)',
+            borderColor: '#004b93',
+            pointBackgroundColor: '#ffd200',
+            pointBorderColor: '#0f172a',
+            borderWidth: 2.5
           }]
         },
-        options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, max: 100 } } }
+        options: {
+          plugins: { legend: { display: false } },
+          scales: { r: { beginAtZero: true, max: 100, ticks: { stepSize: 20 } } }
+        }
       });
     }
 
@@ -877,8 +1331,8 @@
       modal.classList.remove('hidden');
       modal.innerHTML = `
         <div class="modal-box">
-          <h3 style="font-size:15px;font-weight:800;margin-bottom:4px;">Update Pemenuhan Temuan (PICA)</h3>
-          <p style="font-size:12px;color:#64748b;margin-bottom:12px;"><b>${p.hub_name}</b> &bull; ${p.dimension} (${p.sub_element})</p>
+          <h3 style="font-size:16px;font-weight:800;margin-bottom:4px;">Update Pemenuhan Temuan (PICA)</h3>
+          <p style="font-size:12px;color:#64748b;margin-bottom:14px;"><b>${p.hub_name}</b> &bull; ${p.dimension} (${p.sub_element})</p>
           <label>Status Pemenuhan</label>
           <select id="mStatus">
             <option value="Open" ${p.pica_status==='Open'?'selected':''}>Open</option>
@@ -889,9 +1343,9 @@
           <input type="date" id="mTarget" value="${p.target_date || ''}" />
           <label>Catatan Tindak Lanjut</label>
           <textarea id="mNote" rows="3" placeholder="Tulis progres pemenuhan kebutuhan...">${p.follow_up_note || ''}</textarea>
-          <div class="grid-2">
+          <div class="grid-2" style="margin-top:6px;">
             <button class="btn btn-light" onclick="document.getElementById('picaModal').classList.add('hidden')">Batal</button>
-            <button class="btn btn-primary" onclick="savePica('${rowKey}')">Simpan Update</button>
+            <button class="btn btn-primary" onclick="savePica('${rowKey}')">${ic('save')} Simpan Update</button>
           </div>
         </div>`;
     }
@@ -903,15 +1357,17 @@
         follow_up_note: document.getElementById('mNote').value,
         updated_at: new Date().toISOString()
       }).eq('row_key', rowKey);
-      if (error) return alert('Gagal memperbarui PICA: ' + error.message);
+      if (error) return showToast('Gagal memperbarui PICA: ' + error.message, 'error');
       document.getElementById('picaModal').classList.add('hidden');
+      showToast('Status PICA berhasil diperbarui.', 'success');
       loadHoDashboard();
     }
 
     async function reopenHub(hubName) {
       if (!confirm(`Buka kunci audit untuk ${hubName}?`)) return;
       const { error } = await sb.from('summary_submit').update({ status_audit: 'Reopened' }).eq('session_id', `${hubName}_${state.tahun}_${state.kuartal}`);
-      if (error) return alert('Gagal membuka kunci: ' + error.message);
+      if (error) return showToast('Gagal membuka kunci: ' + error.message, 'error');
+      showToast(`Kunci audit ${hubName} dibuka kembali.`, 'success');
       loadHoDashboard();
     }
 
@@ -928,17 +1384,62 @@
         Target_Date: p.target_date || '-', Tindak_Lanjut: p.follow_up_note || '-', Foto_Bukti: p.evidence_url || '-'
       }))), 'Temuan_PICA');
       XLSX.writeFile(wb, `Self_Audit_HUB_UT_${state.tahun}_${state.kuartal}.xlsx`);
+      showToast('Laporan Excel berhasil diunduh.', 'success');
     }
 
     function copyWaAlert() {
       const open = state.picaList.filter(p => p.pica_status !== 'Fulfilled');
-      if (!open.length) return alert('Seluruh temuan sudah berstatus Fulfilled.');
+      if (!open.length) return showToast('Seluruh temuan sudah berstatus Fulfilled.', 'success');
       let msg = `*PERINGATAN PEMENUHAN SELF AUDIT HUB - PT UNITED TRACTORS Tbk (${state.tahun} ${state.kuartal})*\nTotal belum terpenuhi: ${open.length} item\n\n`;
       open.slice(0, 25).forEach((p, i) => {
         msg += `${i+1}. [${p.urgency}] *${p.hub_name}* (${p.dimension} ${p.sub_element}): ${p.remarks || p.description}${p.target_date ? ' | Target: ' + p.target_date : ''}\n`;
       });
       navigator.clipboard.writeText(msg);
-      alert('Pesan peringatan WA berhasil disalin!');
+      showToast('Pesan peringatan WA berhasil disalin!', 'success');
+    }
+
+    async function saveHubEmail(hubCode) {
+      const val = (document.getElementById(`picEmail_${hubCode}`)?.value || '').trim();
+      const { error } = await sb.from('master_hub').update({ pic_email: val }).eq('hub_code', hubCode);
+      if (error) return showToast('Gagal menyimpan email: ' + error.message, 'error');
+      showToast(`Email PIC ${hubCode} berhasil disimpan!`, 'success');
+      loadHoDashboard();
+    }
+
+    async function triggerQuarterlyEmail(singleHubCode = '') {
+      if (window.location.protocol === 'file:') {
+        return showToast('Pengiriman email berjalan melalui server Vercel.', 'error');
+      }
+      const msgConfirm = singleHubCode
+        ? `Kirim email tes notifikasi Self Audit (${state.tahun} ${state.kuartal}) ke PIC ${singleHubCode}?`
+        : `Kirim notifikasi email Self Audit (${state.tahun} ${state.kuartal}) ke seluruh HUB yang belum Submit Final?`;
+      if (!confirm(msgConfirm)) return;
+
+      const box = document.getElementById('emailTriggerStatus');
+      if (box) box.innerHTML = '<div class="badge b-amber">Sedang mengirim email notifikasi...</div>';
+
+      try {
+        const res = await fetch('/api/notify-quarterly', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tahun: state.tahun,
+            kuartal: state.kuartal,
+            hub_code: singleHubCode,
+            appUrl: window.location.origin
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal mengirim notifikasi.');
+        if (box) {
+          box.innerHTML = `<div class="card-banner-success" style="padding:10px 14px;margin:0;font-size:12.5px;">Selesai! Terkirim: <b>${data.sent}</b> | Gagal: <b>${data.failed}</b>. ${data.message || ''}</div>`;
+        }
+        showToast(`Notifikasi email diproses (Terkirim: ${data.sent})`, 'success');
+        loadHoDashboard();
+      } catch (err) {
+        if (box) box.innerHTML = `<div class="alert-box" style="margin:0;">Gagal mengirim: ${err.message}</div>`;
+        showToast('Gagal mengirim email: ' + err.message, 'error');
+      }
     }
 
     init();
